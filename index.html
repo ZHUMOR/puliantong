@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>铺链通 · 找料、选址与顺路拼单</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="bar"><div class="wrap head">
+<button class="brand" data-page="home"><span><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 17c-2.7-3.1-4-5.4-4-8a8 8 0 0 1 16 0c0 4.8-4.5 9-8 12.2"/><path d="M8 9a4 4 0 1 1 8 0c0 2.5-2 4.9-4 6.7"/><circle cx="12" cy="9" r="1" fill="currentColor"/></svg></span>铺链通</button>
+<nav aria-label="主导航"><button data-page="home">首页</button><button data-page="site" id="siteTab">供应链选址</button><button data-page="discover">附近供应商</button><button data-page="find" id="findTab">急需找料</button><button data-page="pool">顺路拼单</button><button data-page="insight">千舆分析</button></nav>
+<button data-page="registry" class="inv"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4"/></svg>我的货源</button>
+</div></header>
+<main><div id="profileRibbon" hidden><div class="wrap flex between"><div class="flex"><strong id="profileLabel"></strong><span id="profileHint"></span></div><button id="changeShop" class="quiet" aria-haspopup="dialog"><span>切换行业</span><span class="downIcon" aria-hidden="true"></span></button></div></div>
+<section id="home">
+<div class="hero"><div class="wrap heroInner">
+<div class="visual"><img src="hero.png" width="1536" height="1024" fetchpriority="high" alt="橙色定位标记、包裹、轴承、螺丝和配送车"></div>
+<div class="copy">
+<div class="heroTools"><button class="profileSwitch" id="homeShop" data-empty="true" aria-controls="shopDialog" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-6h14l2 6v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v8h14v-8M10 21v-5h4v5"/></svg><span id="homeShopName">选择行业</span><span class="shopHint">/ 店型 · 定制推荐</span><span class="downIcon" aria-hidden="true"></span></button>
+<button id="homeLocation" aria-haspopup="dialog" title="更换出发点" class="loc"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg><span id="locTitle">广州 · 天河体育中心附近</span><span class="downIcon" aria-hidden="true"></span></button></div>
+<h1>急需的物料，<br>就在<span>附近找。</span></h1>
+<p>告诉我缺什么、要多少、多久内要拿到。</p>
+<form id="intent" class="entry"><input id="sentence" aria-label="一句话找料" maxlength="180" placeholder="20 分钟内要 12 颗 M3×10 螺丝"><button class="primary"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>找货源</button></form>
+<div class="suggest"><span>试一试</span><button data-preset="0">M3 螺丝</button><button data-preset="1">608ZZ 轴承</button><button data-preset="2">500ml 杯</button></div>
+</div></div></div>
+<div class="wrap lower">
+<div class="flex between"><h2>常用服务</h2><button data-page="registry" id="homeCount" class="quiet"></button></div>
+<div class="services"><button data-page="site" class="service"><span class="serviceIcon"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></svg></span><b>供应链选址</b><span class="next"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></span><span>从常用供货点反推开店区域</span></button><button data-page="discover" class="service"><span class="serviceIcon"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-6h14l2 6v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v8h14v-8M10 21v-5h4v5"/></svg></span><b>附近供应商</b><span class="next"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></span><span>按行业查高德商家和电话</span></button><button data-page="find" class="service"><span class="serviceIcon"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></span><b>急需找料</b><span class="next"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></span><span>按型号、数量和时限找现货</span></button><button data-page="pool" class="service"><span class="serviceIcon"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17V5h12v12H8m6-9h4l4 5v4h-2M2 17h2m10 0h2"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></svg></span><b>顺路拼单</b><span class="next"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></span><span>发布需求，查看路线并参与拼单</span></button></div>
+<div class="banner flex between"><div><h2>已有合作供应商？</h2><p>导入位置和补货频次，比较每周往返距离，筛选三个值得看铺的片区。</p></div><button class="black" id="startImport">导入供应商 <svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button></div>
+</div></section>
+<section class="wrap workspace" hidden id="discover">
+<div class="intro flex between">
+<div class="title"><h1>附近供应商</h1><p>选择行业和原料，在高德地图上找商家，打电话确认规格和库存。</p></div>
+<div class="flex"><button id="chooseCenter" aria-haspopup="dialog" title="更换搜索位置"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg><span id="centerName">广州 · 天河体育中心附近</span><span class="downIcon" aria-hidden="true"></span></button><button id="myPos">定位到我</button></div></div>
+<div id="marketUI">
+<div class="panel marketFilters">
+<div class="pickerRow">
+<label class="inRow">行业<select id="industry"></select></label>
+<form id="customSearch" role="search"><input id="customMaterial" maxlength="50" aria-label="其他原料或商家关键词" placeholder="输入其他原材料或商家类型"><button class="primary"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>搜索</button></form>
+<label class="inRow">范围<select id="marketRadius"><option value="3000">3 公里</option><option value="5000" selected>5 公里</option><option value="10000">10 公里</option><option value="20000">20 公里</option></select></label>
+</div>
+<div class="flex materialRow"><b>常用原料</b><div id="materials" class="flex" role="group" aria-label="按原材料筛选"></div></div>
+</div>
+<div id="guestSwitch" class="flex guestView" hidden><button id="showAMap" aria-pressed="true">高德商家</button><button id="showSamples" aria-pressed="false">示例货源</button><span id="guestSummary" class="hint"></span></div>
+<section id="guestResults" class="panel" hidden><div class="flex between guestHead"><h2 id="guestCount"></h2><p class="hint" id="guestCountNote"></p></div><div id="guestCards"></div></section>
+<section id="guestMap" class="panel" hidden aria-label="高德商家搜索">
+<div class="guestHead flex between">
+<div class="flex" id="termTabs" role="group" aria-label="选择高德检索词"></div>
+<div class="flex guestLinks"><button id="retryMap" class="mini">刷新地图</button><a class="btn black" target="_blank" rel="noopener noreferrer" id="moreMap">在高德看详情</a></div>
+</div>
+<div id="guestViewport">
+<div id="mapFrame"></div>
+<div id="guestWait" role="status">正在加载高德地图…</div>
+<div id="guestOffline" class="stack" hidden><h2>当前无法连接高德地图</h2><p>联网后可刷新地图查看真实商家。现在可以用示例货源体验询价和选址。</p><div class="flex"><button class="primary" data-page="find">体验急需找料</button><button data-page="site">体验选址</button></div></div>
+</div>
+<div class="guestFoot flex between"><p class="hint" id="guestTip"></p><button id="registerGuest">登记刚查到的商家</button><button class="mini" data-page="find">查看已登记货源与示例</button></div>
+</section>
+<div class="marketGrid" id="operatorMap">
+<div id="marketListBox" class="panel">
+<div class="listHead"><div class="flex between"><h2 id="marketCount">商家推荐</h2><label class="check"><input id="phonesOnly" type="checkbox">只看有电话</label></div><p class="hint" id="marketStatus" role="status"></p><button class="mini" id="widen" hidden>扩大范围</button></div>
+<div id="marketList" aria-label="附近供应商列表"></div>
+</div>
+<div class="panel mapBox">
+<div class="flex between marketMapHead"><div class="flex"><span class="mapKey centerKey"></span>搜索中心<span class="mapKey hitKey"></span>商家</div><button class="mini" id="moveCenter">在地图选点</button></div>
+<div id="marketPlot"><div id="realMap" aria-label="高德地图，可缩放和拖动"></div><div id="mapStatus" class="mapStatus">加载高德地图…</div><div class="zoomTools" id="industryZoom" role="group" aria-label="地图缩放"><button id="industryPlus" title="放大地图" aria-label="放大地图">＋</button><button id="industryMinus" title="缩小地图" aria-label="缩小地图">−</button><button id="industryFit" title="查看全部点位" aria-label="查看全部点位"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div><div id="pinTip" hidden>请点击新位置，重新查找附近商家</div></div>
+<div id="sellerDetail"></div>
+</div></div>
+<div class="flex between filterFoot" id="operatorInfo"><p class="hint" id="marketMethod"></p><button class="mini" id="refreshMarket">重新查询</button></div>
+</div>
+</section>
+<div class="wrap workspace" id="work" hidden><div class="intro flex between"><div class="title"><h1 id="heading">附近谁有这款物料？</h1><p class="muted" id="intro"></p></div><div class="flex"><span id="source" class="tag warm"></span><button id="reset" class="mini">恢复示例</button></div></div>
+<div class="layout" id="workGrid">
+<section class="panel" aria-label="决策条件和结果">
+<div id="find" class="pad stack">
+<button id="assist" class="primary">用一句话找料</button><div class="quick"><button data-case="0">赛场缺螺丝</button><button data-case="1">急找轴承</button><button data-case="2">饮品店缺杯</button></div>
+<label>物料与规格<input id="q" placeholder="如 M3×10 内六角螺丝" list="names" maxlength="100" value="M3×10 内六角螺丝"><datalist id="names"></datalist></label>
+<div class="cols"><label>需要数量<input id="qty" type="number" value="12" min="1" max="1000000"></label><label>多久内拿到<select id="deadline"><option value="10">10 分钟</option><option value="20" selected>20 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option><option value="120">2 小时</option></select></label>
+<label>卖家类型<select id="kind"><option>全部</option><option>商家</option><option>个人</option></select></label><label>自提方式<select id="speed"><option value="4.5">步行 4.5 km/h</option><option selected value="12">骑行 12 km/h</option><option value="25">驾车 25 km/h</option></select></label></div>
+<div class="flex between"><span class="muted" id="loc"></span><button id="originBtn" class="mini">更改出发点</button></div>
+</div>
+<div id="site" class="pad stack" hidden>
+<div class="flex between"><h2>从常用供应商反推选址</h2><button id="uploadSites" class="mini">导入供应商位置</button></div>
+<div class="profileScope" id="scope" hidden><label class="check"><input type="checkbox" id="scopeOnly" checked><span id="scopeLabel">仅分析本行业货源</span></label><p class="hint" id="scopeInfo"></p></div>
+<label>优化目标<select id="goal"><option value="avg">减少每周往返距离</option><option value="max">缩短最远供应点的距离</option><option value="cover">提高半径内的补货占比</option></select></label>
+<label><span class="flex between">常用补货半径 <b id="radText"></b></span><input type="range" min="0.5" max="15" step="0.5" value="2" id="rad"></label>
+<details id="siteWeights" open>
+<summary>合作点与每周补货次数 <span id="weightTotal" aria-live="polite"></span></summary>
+<div id="weightList"></div>
+<div class="flex between weightActions"><button id="jump" class="mini">管理全部货源</button><button id="resetWeights" class="mini" disabled>重置本次频次变化</button></div>
+</details>
+<div class="hint" id="siteInfo" role="status"></div>
+<div class="flex between shortlistTools"><button id="addShopSite" aria-haspopup="dialog">＋ 添加备选铺位</button><span class="hint" id="shopCount"></span></div>
+</div>
+<div class="flex between rule resultsHead" id="resultTop"><h2 id="resultTitle"></h2><span class="muted" id="count" role="status"></span></div>
+<div id="results" class="list"></div>
+<div class="pad rule" id="lookup"><div class="flex between"><h3>缺少合适的卖家？</h3><button id="near">在地图找供应商</button></div><p class="hint">按当前物料查高德商家和公开电话，出发前请确认库存。</p></div>
+</section>
+<section class="panel" id="workMapPanel" aria-label="位置与方案">
+<div class="flex between maphead"><div><h2 id="mapTitle">货源分布</h2><span class="muted" id="mapNote"></span></div><div class="flex"><button id="mapRetry" class="mini" hidden>重试地图</button><button id="mapBtn" aria-expanded="false" class="mini">放大查看</button></div></div>
+<div id="plot"><svg id="graph" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="供需点位相对位置与建议区域，北向上"></svg><div id="live" aria-label="高德地图，可缩放拖动" hidden></div><div id="pinLayer" role="group" aria-label="供货点与选址标记"></div><div class="zoomTools" id="workZoom" hidden role="group" aria-label="地图缩放"><button id="workPlus" title="放大地图" aria-label="放大地图">＋</button><button id="workMinus" title="缩小地图" aria-label="缩小地图">−</button><button id="workFit" title="查看全部点位" aria-label="查看全部点位"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div></div>
+<div class="flex between" id="pinInfo" role="status" hidden></div>
+<div class="flex legend" id="legend"></div>
+<div class="pad" id="detail"></div><div class="pad rule hint" id="method"></div>
+<section class="pad rule stack" id="siteRoad" aria-live="polite" aria-labelledby="roadHeading" hidden></section>
+</section>
+</div>
+<section class="bottom panel" id="registry"><div class="pad flex between" id="inventoryActions"><div class="flex"><button id="add" class="primary">＋ 登记货源</button><button id="import">导入供应商</button><button id="export">导出表格</button></div><button id="erase">清空本页</button></div>
+<div class="pad flex between"><div><h2>供货点明细</h2><p class="hint">同一地点供应多种物料时，只勾选一行并填写总补货次数。本页临时使用，刷新后清空。可导出保存。</p></div><button id="back">前往选址分析</button></div>
+<div class="tablewrap"><table><thead><tr><th>参与选址</th><th>卖家 / 交接点</th><th>物料</th><th>可供数量</th><th>每周补货次数</th><th>位置</th><th>操作</th></tr></thead><tbody id="records"></tbody></table></div>
+<div class="pad hint">位置使用高德坐标（GCJ-02）。离线图按经纬度绘制，连线表示直线距离。自提时间按直线距离乘 1.3 估算，假设备货与出发同步，另加 2 分钟交接。未校验路况、限行或真实库存。</div>
+</section>
+
+<section id="storeCalc" hidden class="panel pad bottom">
+<div class="flex between"><h2>铺位经营成本对比</h2><div class="flex"><button id="compareShops" class="primary" hidden>一键填入我的备选铺位</button><button id="restoreRents">恢复甲乙示例</button></div></div>
+<p class="hint">选 2 至 3 个片区或铺位并排比较。补货费包括运费或自提成本，不重复计货款。毛利填 0 时仅比较费用。</p>
+<div id="rentChoices" class="flex" role="group" aria-label="选择对比的片区或铺位"></div>
+<div class="rateBar"><label>每公里补货综合成本（元/km）<input type="number" min="0" max="100000" step="0.01" required id="kmCost" value="2.50"></label><div><strong>预估月补货开支 = 每周往返里程 × 4.33 × 单公里成本</strong>
+<p class="hint">可按油费、货拉拉报价或自提人工调整。手填的补货费会保留，点“按里程重算”可恢复自动折算。</p><p id="rentBasis" role="status"></p></div></div>
+<div id="rentFields"></div><div id="rentResult" class="box" aria-live="polite"></div>
+<p class="hint">月净额按销售毛利减去租金和补货费计算。未计入装卸等待、实际客流差异与签约附加费，签约前请实地核验。</p>
+</section></div>
+<section id="pool" class="wrap workspace" hidden>
+<div class="intro flex between"><div class="title"><h1>拼单需求大厅</h1><p id="hallIntro">查看顺路的取送路线，算好送达时间再决定是否拼单。</p></div><button class="primary" id="newTrip">＋ 发布需求</button></div>
+<div class="flex between poolBar"><div id="hallFilters" class="flex" role="group" aria-label="需求分类"><button data-view="open" aria-pressed="true">可加入</button><button data-view="mine" aria-pressed="false">我的拼单</button><button data-view="demo" aria-pressed="false">体验示例</button></div>
+<div class="flex hallTools"><input id="hallSearch" type="search" maxlength="45" placeholder="搜原料或取送地点" aria-label="搜原料或取送地点"><button id="refreshTrips">刷新</button></div></div>
+<div class="flex between hallMeta"><span id="hallMsg" role="status"></span><span>截止即开始装货 · 北京时间</span></div>
+<div id="tripList"></div>
+<dialog id="tripWindow" aria-labelledby="tripHeading"><header class="flex between"><h2 id="tripHeading"></h2><button id="closeTrip" aria-label="关闭拼单详情">关闭</button></header><div id="tripBody"></div></dialog>
+<details id="oldCalc" class="panel pad"><summary>配送成本与车辆容量试算</summary>
+<div class="flex between intro"><h2>单车试算</h2></div>
+<div class="layout"><section class="panel pad stack"><div class="flex between"><h2>原班车余量</h2><button class="mini" id="poolReset">恢复算例</button></div>
+<div id="poolAdvice" hidden class="box hint"></div><div class="cols" id="truckSettings"></div>
+<h2>选择要试插的门店</h2><div id="stops" class="stack"></div>
+<button id="moreStop">＋ 新增停靠点</button>
+</section>
+<section class="panel pad stack"><div id="poolResult" role="status"></div>
+<div class="rule"></div><div class="flex between"><h2>逐店核算</h2><button id="savePool">导出试算</button></div>
+<div id="bill" class="stack"></div>
+<details><summary>计算方式与边界</summary><p>按列表顺序逐单加入，拒绝的订单不消耗车辆余量。增加时间等于行驶和停靠时间之和。每次加单后，请填入针对新路线重算的增量。没有实际司机及限行信息，此处不承诺到达。</p><p>平台单笔留存为货值乘佣金率，加配送费再减停靠补贴及其他支出。供货方和司机需另行确认毛利、停靠成本与配送责任。</p></details>
+</section></div></details></section>
+<section id="insight" class="wrap workspace" hidden>
+<div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>获取行业提示词，导入有权使用的区域统计。</p></div><div class="flex"><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆 ↗</a></div></div>
+<div class="panel pad stack" id="mySummary"><div class="flex between"><h2>我的区域统计</h2><div class="flex"><button id="clearReport">移除摘要</button><button id="reportIn" class="primary">导入千舆摘要</button></div></div><div id="report"></div></div>
+<div class="panel pad bottom stack" id="taskCard" tabindex="-1"><div class="flex between"><h2>六轮查询提示词</h2><a class="btn" id="allTasks" href="qianyu.txt" download="铺链通-千舆提示词.txt">下载全部</a></div>
+<div class="cols"><label>本次任务<select id="task"></select></label><label>示范地点<input id="address" maxlength="96" value="广州市天河体育中心"></label></div>
+<div id="specialBar" class="flex between" hidden><p id="specialNote" role="status" class="hint"></p><button id="clearSpecial">清除专项提示词</button></div>
+<textarea readonly rows="10" id="taskText" aria-label="完整提示词"></textarea><div class="flex between"><p class="hint">第 6 轮返回的 JSON 可在上方导入，未知数请保留 null。</p><button id="copyTask" class="black">复制本轮提示词</button></div></div>
+</section>
+</main>
+<footer><div class="wrap flex between"><span>铺链通　/　本地找料与供应链决策</span><div class="flex"><button id="help" class="quiet">使用与数据说明</button><button id="size" class="quiet">放大文字 ＋</button></div></div></footer>
+<dialog id="shopDialog" aria-labelledby="shopTitle" aria-describedby="shopIntro">
+<form id="profileForm">
+<div class="flex between"><span class="shopWelcomeIcon"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-6h14l2 6v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v8h14v-8M10 21v-5h4v5"/></svg></span><button id="closeProfile" type="button" aria-label="关闭行业选择">×</button></div>
+<h2 id="shopTitle">你经营什么店？</h2>
+<p id="shopIntro">选好行业或店型，优先查找常用原料、附近供货商和合适的开店区域。</p>
+<label for="shopPick">行业或店铺类型</label>
+<select id="shopPick" required autofocus><option value="">请选择，如奶茶店、五金店</option></select>
+<div id="shopPreview" role="status"></div>
+<div class="profileActions"><button type="button" id="skipProfile">先跳过</button><button class="primary" id="saveProfile" disabled>确认选择</button></div>
+<p id="rememberNote" class="hint">选择会保存在此浏览器，之后可随时切换或清除。</p>
+</form></dialog>
+<dialog id="modal" aria-labelledby="dlgTitle"><div class="flex between"><h2 id="dlgTitle"></h2><button id="close">关闭</button></div><div id="dlg"></div></dialog><div id="notice" role="status"></div>
+<script src="prompts.js"></script><script src="app.js"></script>
+</body></html>

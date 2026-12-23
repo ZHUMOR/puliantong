@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.dev.vars
+*.log
+node_modules/
+.wrangler/
+dist/
+.openai/hosting.json
+历史归档/
+发布单文件/*本地版.html
+千舆-天河区域统计-*.json
+天河案例核验与补查.md
+pulian-worker-setup/

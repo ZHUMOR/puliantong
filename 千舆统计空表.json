@@ -1,0 +1,28 @@
+{
+  "area": "",
+  "center": "",
+  "date": "",
+  "mode": "查询统计",
+  "rows": [
+    {
+      "radiusKm": 3,
+      "parts": null,
+      "packaging": null,
+      "demand": null
+    },
+    {
+      "radiusKm": 5,
+      "parts": null,
+      "packaging": null,
+      "demand": null
+    },
+    {
+      "radiusKm": 10,
+      "parts": null,
+      "packaging": null,
+      "demand": null
+    }
+  ],
+  "method": "",
+  "limits": ""
+}
