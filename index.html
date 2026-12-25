@@ -131,13 +131,24 @@
 </section>
 
 <section id="storeCalc" hidden class="panel pad bottom">
-<div class="flex between"><h2>铺位经营成本对比</h2><div class="flex"><button id="compareShops" class="primary" hidden>一键填入我的备选铺位</button><button id="restoreRents">恢复甲乙示例</button></div></div>
-<p class="hint">选 2 至 3 个片区或铺位并排比较。补货费包括运费或自提成本，不重复计货款。毛利填 0 时仅比较费用。</p>
+<div class="flex between"><div><span class="eyebrow">SPATIAL P&amp;L / 当前页面试算</span><h2>空间盈亏账本</h2></div><div class="flex"><button id="compareShops" class="primary" hidden>一键填入我的备选铺位</button><button id="restoreRents">恢复甲乙示例</button></div></div>
+<p class="hint">把标价月租翻译成可谈判的等效真实月租。所有金额只保存在当前页面，空白租金不会按 ¥0 参与排名。</p>
+<div class="pnlControls" aria-label="空间盈亏账本参数">
+ <label class="check"><input type="checkbox" id="includePoolCorridor">计入顺路拼单走廊</label>
+ <label class="check"><input type="checkbox" id="includeTimeCost" checked>计入采购时间折价</label>
+ <label>人工时薪（元/时）<input type="number" id="hourlyWage" min="0" max="10000" step="1" value="40"></label>
+ <label>单次拼单净省（元）<input type="number" id="poolSavePerOrder" min="0" max="10000" step="1" value="15"></label>
+ <label>客单价（元）<input type="number" id="avgTicket" min="0" max="100000" step="0.01" value="16"></label>
+ <label>毛利率（%）<input type="number" id="grossMargin" min="0" max="100" step="1" value="60"></label>
+</div>
+<div id="corridorNotice" class="pnlNotice" role="status"></div>
 <div id="rentChoices" class="flex" role="group" aria-label="选择对比的片区或铺位"></div>
 <div class="rateBar"><label>每公里补货综合成本（元/km）<input type="number" min="0" max="100000" step="0.01" required id="kmCost" value="2.50"></label><div><strong>预估月补货开支 = 每周往返里程 × 4.33 × 单公里成本</strong>
 <p class="hint">可按油费、货拉拉报价或自提人工调整。手填的补货费会保留，点“按里程重算”可恢复自动折算。</p><p id="rentBasis" role="status"></p></div></div>
 <div id="rentFields"></div><div id="rentResult" class="box" aria-live="polite"></div>
-<p class="hint">月净额按销售毛利减去租金和补货费计算。未计入装卸等待、实际客流差异与签约附加费，签约前请实地核验。</p>
+<div id="pnlSummary" class="pnlSummary" aria-live="polite"></div>
+<div class="pnlActions"><button id="copyPnl" class="primary">复制 Markdown 摘要</button><button id="exportPnl">导出对比单 CSV</button></div>
+<p class="hint">数据口径会标注为高德实测、直线估算或用户手填。未计入物业费、实际客流差异与签约附加费。日均客流门槛只用于情景试算，不代表平台承诺营业额。</p>
 </section></div>
 <section id="pool" class="wrap workspace" hidden>
 <div class="corridorTop flex between">

@@ -656,11 +656,13 @@ function shopActions(shop){
 function siteItem(c,i,siteSupplierCount){
  const road=roadRow(c),first=road?.roadRank===1;
  const badge=road?'<span class="tag '+(first?'good':'')+'">'+(first&&siteReview.result.reversed?'路网反超 · 第 1':'路网第 '+road.roadRank)+'</span>':'';
+ const corridor=spatialPnlConfig.includePoolCorridor?corridorCheck(c):null;
+ const corridorBadge=corridor?'<small class="corridorBadge '+(corridor.status==='eligible_road'?'good':corridor.status==='eligible_est'?'estimate':corridor.status==='detour_rejected'?'bad':'')+'">'+(corridor.status==='eligible_road'?'可蹭走廊 · 实测':corridor.status==='eligible_est'?'疑似顺路 · 待路网核验':corridor.status==='detour_rejected'?'走廊死角 · 绕路超余量':'周边暂无拼单走廊')+'</small>':'';
  return '<button class="item siteItem" aria-pressed="'+(selected===i)+'" data-choice="'+i+'"><span class="rank'+(c.shop?' shopRank':'')+'">'+(c.shop?'铺'+c.shop.id:'ABC'[i])+'</span>'+
   '<span class="grow"><span class="flex between"><strong>'+esc(c.shop?.name||c.label)+'</strong>'+badge+'</span>'+areaMark(c)+
   '<small>直线周往返 '+c.km.toFixed(1)+' km · 最远 '+c.far.toFixed(2)+' km · 覆盖 '+c.cover+'%</small>'+
   (road?'<small class="roadMetric">高德路网 '+road.roadKm.toFixed(1)+' km / '+road.roadMin+' 分钟'+(siteSupplierCount>25?' · 仅前 25 点':'')+'</small>':'')+
-  '<small class="siteCoords">'+F(c.p,4)+'</small></span></button>'
+  corridorBadge+'<small class="siteCoords">'+F(c.p,4)+'</small></span></button>'
 }
 function siteDetails(r){
  const cur=rows.filter(siteRow).reduce((v,s)=>v+2*s.freq*dist(s.p,origin),0),diff=cur-r.km;
@@ -681,7 +683,9 @@ function plan(){
  function score(p){
   let sum=0,far=0,covered=0;
   for(const s of list){const k=dist(p,s.p);sum+=k*s.freq;far=Math.max(far,k);if(k<=rad)covered+=s.freq}
-  return {p,km:sum*2,far,cover:Math.round(covered/freq*100),cost:goal==='avg'?sum/freq:goal==='cover'?-covered:far}
+  const nearest=Math.min(...corridorSamples.map(x=>Math.min(...x.points.slice(0,-1).map((q,i)=>corridorDistanceKm(p,q,x.points[i+1])))));
+  const corridorBenefit=spatialPnlConfig.includePoolCorridor&&nearest<=1.8?Math.max(0,1.8-nearest)*Math.min(freq,8)*.18:0;
+  return {p,km:sum*2,far,cover:Math.round(covered/freq*100),corridorDistanceKm:nearest,poolBenefit:corridorBenefit,cost:goal==='avg'?sum/freq-corridorBenefit:goal==='cover'?-covered-corridorBenefit:far-corridorBenefit}
  }
  const cells=[];
  const step=span/36;
@@ -1475,6 +1479,40 @@ function invalid(el){return [...el.querySelectorAll('input[type=number]')].some(
 const num=id=>Number($(id).value);
 const zoneCosts=new Map();
 let rentSelection=[],rentDemo=[];
+const spatialPnlConfig={kmCost:2.5,includePoolCorridor:false,poolSavePerOrder:15,includeTimeCost:true,loadMinPerVisit:6,hourlyWage:40,avgTicket:16,grossMarginRate:.6};
+const corridorSamples=[
+ {id:'corridor-th-01',name:'天河饮品午间日配线',points:[[113.302,23.121],[113.350,23.148]],marginLeftMin:12},
+ {id:'corridor-th-02',name:'珠江新城包材补给线',points:[[113.307,23.111],[113.342,23.126]],marginLeftMin:10}
+];
+const corridorDistanceKm=(p,a,b)=>{
+ const lat=(p[1]+a[1]+b[1])/3,scale=111.32*Math.cos(lat*Math.PI/180),dy=111.2;
+ const px=(p[0]-a[0])*scale,py=(p[1]-a[1])*dy,bx=(b[0]-a[0])*scale,by=(b[1]-a[1])*dy;
+ const t=Math.max(0,Math.min(1,(px*bx+py*by)/(bx*bx+by*by||1)));
+ return Math.hypot(px-t*bx,py-t*by)/1000;
+};
+function corridorCheck(c){
+ if(!c)return {status:'none',name:'',monthlySavings:0,eligibleWeeklyOrders:0};
+ const nearest=corridorSamples.map(x=>({...x,straightDistKm:Math.min(...x.points.slice(0,-1).map((p,i)=>corridorDistanceKm(c.p,p,x.points[i+1])))})).sort((a,b)=>a.straightDistKm-b.straightDistKm)[0];
+ const freq=Math.max(0,rows.filter(siteRow).reduce((n,s)=>n+s.freq,0));
+ if(!nearest||nearest.straightDistKm>1.8)return {status:'none',name:'',straightDistKm:nearest?.straightDistKm||null,monthlySavings:0,eligibleWeeklyOrders:0};
+ const detourMin=Math.max(2,Math.ceil(nearest.straightDistKm*2.4+2));
+ const eligible=detourMin+spatialPnlConfig.loadMinPerVisit<=nearest.marginLeftMin;
+ const eligibleWeeklyOrders=eligible?Math.min(freq,8):0;
+ const status=eligible?(siteReview?.result?'eligible_road':'eligible_est'):'detour_rejected';
+ return {status,name:nearest.name,straightDistKm:nearest.straightDistKm,detourMin,marginLeftMin:nearest.marginLeftMin,eligibleWeeklyOrders,monthlySavings:eligibleWeeklyOrders*4.33*spatialPnlConfig.poolSavePerOrder};
+}
+function pnlSnapshot(c,data,road){
+ const lineKm=c?.km??0;
+ const soloFreightMonthly=monthlySupply({lineKm,roadKm:road?.roadKm,rate:spatialPnlConfig.kmCost,manualSupply:data?.manualSupply,supply:data?.supply})||0;
+ const freq=Math.max(0,rows.filter(siteRow).reduce((n,s)=>n+s.freq,0));
+ const driveMin=road?.roadMin??(lineKm*1.3/25*60);
+ const timeCostMonthly=spatialPnlConfig.includeTimeCost?((driveMin+freq*spatialPnlConfig.loadMinPerVisit)/60)*4.33*spatialPnlConfig.hourlyWage:0;
+ const corridor=spatialPnlConfig.includePoolCorridor?corridorCheck(c):{status:'none',monthlySavings:0,eligibleWeeklyOrders:0};
+ const poolSavingsMonthly=Math.min(Math.max(0,corridor.monthlySavings||0),soloFreightMonthly);
+ const supplyCost=soloFreightMonthly-poolSavingsMonthly+timeCostMonthly;
+ const nominalRent=data?.rent===''||data?.rent===undefined?null:Number(data.rent);
+ return {id:c?.label||data?.label,name:c?siteName(c):data?.label,sourceType:road?'road':data?.manualSupply?'manual_override':'estimate',nominalRent,soloFreightMonthly,poolSavingsMonthly,timeCostMonthly,supplyCost,effectiveRent:nominalRent===null?null:nominalRent+supplyCost,corridor};
+}
 function resetRentDemo(){
  rentSelection=[];
  rentDemo=['甲','乙'].map((name,i)=>({label:'铺位'+name,rent:i?14000:12000,supply:i?1200:4500,margin:0,manualSupply:true}))
@@ -1539,34 +1577,41 @@ function renderRent(){
 function calcRent(){
  const cols=rentColumns(),result=$('rentResult');
  if(!cols.length||cols.some(c=>!c))return;
- const rate=$('kmCost').validity.valid?num('kmCost'):null;
+ spatialPnlConfig.kmCost=$('kmCost').validity.valid?num('kmCost'):2.5;
  const totals=cols.map(({name,c,data,road},i)=>{
   if(c){
-   const value=monthlySupply({lineKm:c.km,roadKm:road?.roadKm,rate,manualSupply:data.manualSupply,supply:data.supply});
+   const value=monthlySupply({lineKm:c.km,roadKm:road?.roadKm,rate:spatialPnlConfig.kmCost,manualSupply:data.manualSupply,supply:data.supply});
    if(!data.manualSupply)$('supply'+i).value=value===null?'':value.toFixed(2);
    $('basis'+i).textContent=data.manualSupply?'手动填写':(road?'高德路网 '+road.roadKm.toFixed(1):'直线折算 '+(c.km*1.3).toFixed(1))+' km/周'
   }
   const el=$('net'+i);
   el.closest('section').classList.remove('bestCost');
-  if(['rent','supply','margin'].some(k=>!$(k+i).validity.valid)){
-   el.textContent='金额待补齐';return null
-  }
-  const cost=num('rent'+i)+num('supply'+i),net=Math.round((num('margin'+i)-cost)*100);
-  el.textContent='月支出 '+money(cost)+' · 月净额 '+money(net/100);
-  return {name,net,i,minutes:road?.roadMin}
+  if(!c)return null;
+  const snap=pnlSnapshot(c,data,road);
+  el.textContent=snap.nominalRent===null?'月供应链总开支 '+money(snap.supplyCost):'等效真实月租 '+money(snap.effectiveRent);
+  return {...snap,name,i,minutes:road?.roadMin}
  });
  if(totals.length<2||totals.includes(null)){
-  result.textContent=totals.length<2?'请选择至少两个铺位。':'请核实并补齐金额，最多两位小数。租金未知时暂不判断优劣。';return
+  result.textContent=totals.length<2?'请选择至少两个铺位。':'请选择有效片区后继续比较。';return
  }
- const best=totals.reduce((a,b)=>a.net>=b.net?a:b);
- const winners=totals.filter(t=>t.net===best.net);
+ const allRent=totals.every(t=>t.nominalRent!==null);
+ const best=totals.reduce((a,b)=>a.supplyCost<=b.supplyCost?a:b);
+ const winners=totals.filter(t=>(allRent?t.effectiveRent:t.supplyCost)===(allRent?best.effectiveRent:best.supplyCost));
  for(const t of winners)$('net'+t.i).closest('section').classList.add('bestCost');
- const title=winners.length===totals.length?'按本组数据，各铺位月净额相同':winners.map(w=>esc(w.name)).join('、')+(winners.length>1?'并列':'')+'月净额最高';
- result.innerHTML='<h3>'+title+'</h3>'+totals.filter(t=>t!==best).map(t=>{
-  const diff=(best.net-t.net)/100,minutes=t.minutes-best.minutes;
+ const title=allRent?'等效真实月租对比':'月供应链总开支对比';
+ result.innerHTML='<h3>'+title+'</h3><p class="hint">'+(allRent?'已填齐租金，可用于反向谈租。':'尚有铺位未填月租，暂按供应链总开支排名。补齐租金后解锁谈租底线。')+'</p>'+totals.filter(t=>t!==best).map(t=>{
+  const diff=allRent?t.effectiveRent-best.effectiveRent:t.supplyCost-best.supplyCost;
+  t.deltaVsBestMonthly=Math.max(0,diff);
+  t.breakEvenOrdersPerDay=spatialPnlConfig.avgTicket>0&&spatialPnlConfig.grossMarginRate>0?diff/(30*spatialPnlConfig.avgTicket*spatialPnlConfig.grossMarginRate):null;
+  const minutes=t.minutes-best.minutes;
   const time=Number.isFinite(minutes)?(minutes?'，每周补货'+(minutes>0?'少花 ':'多花 ')+Math.abs(minutes)+' 分钟':'，每周补货用时相同'):'';
-  return '<p>'+esc(best.name)+' 对比 '+esc(t.name)+'，每月多留 '+money(diff)+'，全年多留 '+money(diff*12)+time+'。</p>'
+  const corridor=t.corridor?.status==='eligible_road'?'可蹭走廊 · 实测':t.corridor?.status==='eligible_est'?'疑似顺路 · 待路网核验':t.corridor?.status==='detour_rejected'?'走廊死角 · 绕路超余量':'周边暂无拼单走廊';
+  return '<p><b>'+esc(t.name)+'</b> 比 '+esc(best.name)+' 每月多花 '+money(diff)+'，全年多花 '+money(diff*12)+time+'。'+(t.breakEvenOrdersPerDay===null?'填写有效客单价与毛利率后自动折算回本单量。':'日均需多卖约 '+t.breakEvenOrdersPerDay.toFixed(1)+' 单才能填平差额。')+'</p><p class="hint">'+corridor+'</p>'
  }).join('')
+ $('corridorNotice').textContent=spatialPnlConfig.includePoolCorridor?'已计入本机虚构示范走廊，抵扣仅按估算。完成高德路网复核后请重新计算。':'顺路拼单走廊未计入账本，当前沿用独立补货基线。';
+ const allMax=Math.max(1,...totals.map(x=>allRent?(x.effectiveRent||0):x.supplyCost));
+ $('pnlSummary').innerHTML='<div class="pnlKpis">'+[['基准项',best.name],['最低月供应链成本',money(best.supplyCost)],['最低等效真实月租',allRent?money(best.effectiveRent):'补齐月租后显示'],['对比项',String(totals.length)+' 个']].map(([n,v])=>'<div><small>'+n+'</small><strong>'+esc(v)+'</strong></div>').join('')+'</div><div class="pnlBars">'+totals.map(t=>{const total=allRent?t.effectiveRent:t.supplyCost;return '<article><div class="flex between"><b>'+esc(t.name)+'</b><span>'+money(total)+'/月</span></div><div class="pnlBar"><i style="width:'+Math.max(4,Math.min(100,total/allMax*100))+'%"></i></div><small>标价 '+(t.nominalRent===null?'待核实':money(t.nominalRent))+' · 补货 '+money(t.soloFreightMonthly)+' · 时间 '+money(t.timeCostMonthly)+' · 拼单抵扣 −'+money(t.poolSavingsMonthly)+'</small></article>'}).join('')+'</div>';
+ window.__pulianPnl=totals;
 }
 $('rentFields').oninput=e=>{
  const m=/^(rent|supply|margin)(\d+)$/.exec(e.target.id);if(!m)return;
@@ -1587,6 +1632,28 @@ $('rentFields').onclick=e=>{
  data.manualSupply=false;calcRent()
 };
 $('kmCost').oninput=calcRent;
+for(const id of ['includePoolCorridor','includeTimeCost','hourlyWage','poolSavePerOrder','avgTicket','grossMargin']){
+ const el=$(id);if(!el)continue;
+ el.oninput=el.onchange=()=>{
+  if(id==='includePoolCorridor')spatialPnlConfig.includePoolCorridor=el.checked;
+  if(id==='includeTimeCost')spatialPnlConfig.includeTimeCost=el.checked;
+  if(id==='hourlyWage')spatialPnlConfig.hourlyWage=Math.max(0,num(id));
+  if(id==='poolSavePerOrder')spatialPnlConfig.poolSavePerOrder=Math.max(0,num(id));
+  if(id==='avgTicket')spatialPnlConfig.avgTicket=Math.max(0,num(id));
+  if(id==='grossMargin')spatialPnlConfig.grossMarginRate=Math.max(0,Math.min(1,num(id)/100));
+  renderRent()
+ }
+}
+$('copyPnl').onclick=async()=>{
+ const list=window.__pulianPnl||[];if(!list.length)return toast('请先选择至少两个铺位');
+ const lines=['# 铺位空间盈亏对比单','','计算时间：'+new Date().toLocaleString('zh-CN'),'口径：'+(siteReview?.result?'高德路网实测':'直线 × 1.3 估算'),'说明：当前仅页面试算，未计入物业费、实际客流差异与签约附加费。','', '| 铺位 | 标价月租 | 独立补货 | 人工时间 | 拼单抵扣 | 供应链总开支 | 等效真实月租 |','| --- | ---: | ---: | ---: | ---: | ---: | ---: |'];
+ lines.push(...list.map(t=>'| '+t.name+' | '+(t.nominalRent===null?'待核实':t.nominalRent.toFixed(2))+' | '+t.soloFreightMonthly.toFixed(2)+' | '+t.timeCostMonthly.toFixed(2)+' | -'+t.poolSavingsMonthly.toFixed(2)+' | '+t.supplyCost.toFixed(2)+' | '+(t.effectiveRent===null?'待核实':t.effectiveRent.toFixed(2))+' |'));
+ try{await navigator.clipboard.writeText(lines.join('\n'));toast('已复制空间盈亏对比单')}catch{toast('当前浏览器不支持自动复制，请使用导出 CSV')}
+};
+$('exportPnl').onclick=()=>{
+ const list=window.__pulianPnl||[];if(!list.length)return toast('请先选择至少两个铺位');
+ saveCSV([['计算时间','口径','铺位','标价月租','独立补货月开支','人工时间折价','拼单抵扣','月供应链总开支','等效真实月租'],...list.map(t=>[new Date().toISOString(),siteReview?.result?'高德路网实测':'直线估算',t.name,t.nominalRent??'',t.soloFreightMonthly.toFixed(2),t.timeCostMonthly.toFixed(2),t.poolSavingsMonthly.toFixed(2),t.supplyCost.toFixed(2),t.effectiveRent??''])],'铺位空间盈亏对比单')
+};
 
 let stopCount=0,bills=[];
 function addStop(name,distance,travel,open=true){
