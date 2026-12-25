@@ -68,8 +68,12 @@
 </div>
 <div id="site" class="pad stack" hidden>
 <div class="flex between"><h2>选址条件</h2><button id="uploadSites" class="mini">导入供应商位置</button></div>
+<div id="siteQianyuActions" class="siteQianyuActions">
+ <span class="hint" id="siteQianyuStatus">千舆提示词会随当前选址阶段自动生成。</span>
+ <div class="flex"><button type="button" id="siteQianyuPrompt" class="mini">复制千舆选址提示词</button><button type="button" id="siteQianyuImport" class="mini">导入千舆数据</button></div>
+</div>
 <div class="profileScope" id="scope" hidden><label class="check"><input type="checkbox" id="scopeOnly" checked><span id="scopeLabel">仅分析本行业货源</span></label><p class="hint" id="scopeInfo"></p></div>
-<label>优化目标<select id="goal"><option value="avg">减少每周往返距离</option><option value="max">缩短最远供应点的距离</option><option value="cover">提高半径内的补货占比</option></select></label>
+<label>优化目标<select id="goal"><option value="avg">减少每周往返距离</option><option value="max">缩短最远供应点的距离</option><option value="cover">提高半径内的补货占比</option><option value="qianyu" disabled>综合评分（供应链 + 千舆）</option></select></label>
 <label><span class="flex between">常用补货半径 <b id="radText"></b></span><input type="range" min="0.5" max="15" step="0.5" value="2" id="rad"></label>
 <details id="siteWeights" open>
 <summary>每周补货次数 <span id="weightTotal" aria-live="polite"></span></summary>
@@ -405,6 +409,12 @@
 </section>
 <section id="insight" class="wrap workspace" hidden>
 <div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>获取行业提示词，导入有权使用的区域统计。</p></div><div class="flex"><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆</a></div></div>
+<section class="panel pad stack qianyuWorkbench" id="qianyuWorkbench">
+ <div class="flex between"><div><span class="eyebrow">QY CONTEXT WORKBENCH</span><h2>千舆闭环工作台</h2><p class="hint" id="qianyuStage">正在读取当前选址阶段。</p></div><div class="flex"><button id="qianyuCopy" class="primary">复制本轮专属提示词</button><button id="qianyuImport" class="mini">导入 JSON 数据</button></div></div>
+ <div id="qianyuStatus" class="pnlNotice" role="status"></div>
+ <textarea id="qianyuPrompt" rows="10" readonly aria-label="当前千舆专属提示词"></textarea>
+ <div id="qianyuVisual" class="qianyuVisual" aria-live="polite"></div>
+</section>
 <div class="panel pad stack" id="mySummary"><div class="flex between"><h2>我的区域统计</h2><div class="flex"><button id="clearReport">移除摘要</button><button id="reportIn" class="primary">导入千舆摘要</button></div></div><div id="report"></div></div>
 <div class="panel pad bottom stack" id="taskCard" tabindex="-1"><div class="flex between"><h2>六轮查询提示词</h2><a class="btn" id="allTasks" href="qianyu.txt" download="铺链通-千舆提示词.txt">下载全部</a></div>
 <div class="cols"><label>本次任务<select id="task"></select></label><label>示范地点<input id="address" maxlength="96" value="广州市天河体育中心"></label></div>

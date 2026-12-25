@@ -277,7 +277,8 @@ function plan(){
   for(const s of list){const k=dist(p,s.p);sum+=k*s.freq;far=Math.max(far,k);if(k<=rad)covered+=s.freq}
   const nearest=Math.min(...corridorSamples.map(x=>Math.min(...x.points.slice(0,-1).map((q,i)=>corridorDistanceKm(p,q,x.points[i+1])))));
   const corridorBenefit=spatialPnlConfig.includePoolCorridor&&nearest<=1.8?Math.max(0,1.8-nearest)*Math.min(freq,8)*.18:0;
-  return {p,km:sum*2,far,cover:Math.round(covered/freq*100),corridorDistanceKm:nearest,poolBenefit:corridorBenefit,cost:goal==='avg'?sum/freq-corridorBenefit:goal==='cover'?-covered-corridorBenefit:far-corridorBenefit}
+  const qianyu=qianyuZoneScore({p,km:sum*2,label:''});
+  return {p,km:sum*2,far,cover:Math.round(covered/freq*100),corridorDistanceKm:nearest,poolBenefit:corridorBenefit,qianyuScore:qianyu,cost:goal==='qianyu'&&qianyu!==null?-qianyu:goal==='avg'?sum/freq-corridorBenefit:goal==='cover'?-covered-corridorBenefit:far-corridorBenefit}
  }
  const cells=[];
  const step=span/36;
@@ -2403,6 +2404,75 @@ $('reportIn').onclick=()=>{
   e.preventDefault();try{const data=verifyReport($('jsonText').value);reportByShop.set(shopKey(),data);showReport(data);$('modal').close();toast('已导入，仅在本页展示')}catch(err){$('reportError').textContent=err.message}
  }
 };
+const qianyuByShop=new Map();
+let qianyuStore=null;
+function extractQianyuJson(raw){
+ const text=String(raw||'').trim();
+ const blocks=[...text.matchAll(/\`\`\`json\s*([\s\S]*?)\`\`\`/gi)].map(m=>m[1]);
+ for(const candidate of [...blocks,text]){
+  const start=candidate.indexOf('{'),end=candidate.lastIndexOf('}');
+  if(start<0||end<=start)continue;
+  try{return JSON.parse(candidate.slice(start,end+1))}catch{}
+ }
+ throw Error('没有找到可识别的 JSON 对象')
+}
+function normalizeQianyu(raw){
+ const d=raw||{};
+ if(Array.isArray(d.rows)&&!d.summary){
+  return {schemaVersion:'pulian.qianyu.v1',area:d.area||'',center:d.center||'',dataWindow:d.date||'',summary:{radii:d.rows.map(r=>({radiusKm:r.radiusKm,supplyCount:r.parts??null,competitorCount:null,demandCount:r.demand??null,convenienceCount:r.packaging??null,quality:'estimated'})),keyFindings:[]},profile:{quality:'unavailable'},tide:{labels:[],zones:[]},residentOrigins:{quality:'unavailable',residentTop:[],activeTop:[]},hotspots:[],routes:[],zoneScores:[],method:d.method||'',limits:d.limits||''};
+ }
+ return {...d,schemaVersion:d.schemaVersion||'pulian.qianyu.v2',summary:d.summary||{radii:[],keyFindings:[]},profile:d.profile||{quality:'unavailable'},tide:d.tide||{labels:[],zones:[]},residentOrigins:d.residentOrigins||{quality:'unavailable',residentTop:[],activeTop:[]},hotspots:d.hotspots||[],routes:d.routes||[],zoneScores:d.zoneScores||[]}
+}
+function buildQianyuContext(){
+ const center=origin||first, zones=ranks.slice(0,3).map(r=>r.label), shops=shortlist.map(s=>s.name);
+ const stage=siteReview?.result?.reversed?'阶段 3，路网复核发生反转':(shops.length||rows.some(s=>s.active)?'阶段 2，已有供应商或备选铺位':'阶段 1，区域探索与选址初筛');
+ return {stage,shopProfile:profile?.label||'通用店型',centerName:originName||defaultPlace,center,zoneNames:[...zones,...shops],avgTicket:spatialPnlConfig?.avgTicket||null,grossMarginRate:spatialPnlConfig?.grossMarginRate??null,roadConclusion:siteReview?.result?localConclusion(siteReview.result):'尚未完成高德路网复核',terms:profileTerms()};
+}
+function buildSiteSelectionPrompt(){
+ const c=buildQianyuContext(),coord=c.center.map(v=>Number(v).toFixed(3)).join(', ');
+ return '我正在使用铺链通做【'+c.shopProfile+'】的供应链与开店选址分析。当前为'+c.stage+'。\n\n'+
+ '研究中心：'+c.centerName+'（GCJ-02 约 '+coord+'）。重点片区：'+(c.zoneNames.join('、')||'请围绕研究中心选择 3 个相互分开的片区')+'。\n'+
+ '参考客单价：'+(c.avgTicket??'未填写')+' 元，毛利率：'+(c.grossMarginRate===null?'未填写':Math.round(c.grossMarginRate*100)+'%')+'。\n'+
+ '现有关键词：'+(c.terms.join('、')||'请结合店型选择关键词')+'。\n'+
+ '路网状态：'+c.roadConclusion+'。\n\n'+
+ '请使用实际可用的高德空间工具和数据，输出一份简明中文报告，并在最后只输出一个 JSON 代码块。禁止编造，所有模块标注 verified、estimated 或 unavailable，缺失值保持 null。请尽量返回 summary、profile、residentOrigins、hotspots、tide、routes、zoneScores。无 OD 工具时，请使用常驻商圈和活跃商圈作为来源结构代理，并明确写明“非实时 OD 流向”。重点核验 3km、5km 供需与竞品、片区潮汐、周末系数、步行和驾车阻隔、消费档次与竞品品牌。JSON 顶层建议使用 schemaVersion、area、center、centerLng、centerLat、dataWindow、summary、profile、residentOrigins、hotspots、tide、routes、zoneScores、method、limits。';
+}
+function qianyuZoneScore(c){
+ const list=qianyuStore?.zoneScores;
+ if(!Array.isArray(list)||!list.length)return null;
+ const name=String(c?.label||'').toLowerCase();
+ const hit=list.find(z=>name&&String(z.zoneId||'').toLowerCase().includes(name))||list[Math.min(2,list.length-1)];
+ if(!hit)return null;
+ const foot=Number(hit.footfallIndex),comp=Number(hit.competitionIndex),access=Number(hit.supplyAccessIndex);
+ if(![foot,comp,access].every(Number.isFinite))return null;
+ return .45*(Number.isFinite(c?.km)?1/(1+c.km):0)+.35*foot/100+.2*(1-comp/100)+.1*access/100;
+}
+function qianyuStageText(){
+ const c=buildQianyuContext();
+ return '已根据你当前阶段自动生成：'+c.stage+' · '+c.shopProfile+' 专属提示词';
+}
+function renderQianyuWorkbench(){
+ const prompt=buildSiteSelectionPrompt();
+ qianyuStore=qianyuByShop.get(shopKey())||null;
+ $('qianyuPrompt').value=prompt;
+ $('qianyuStage').textContent=qianyuStageText();
+ $('qianyuStatus').textContent=qianyuStore?'已导入 '+(qianyuStore.meta?.area||qianyuStore.area||'千舆数据')+'，地图与账本可读取当前摘要。':'先复制专属提示词到千舆，再将 JSON 回流到这里。';
+ $('siteQianyuStatus').textContent=qianyuStore?'已导入千舆摘要，可用于片区诊断和综合评分。':qianyuStageText();
+ $('goal').querySelector('[value=qianyu]').disabled=!qianyuStore?.zoneScores?.length;
+ const tide=qianyuStore?.tide?.zones||[];
+ $('qianyuVisual').innerHTML=tide.length?'<div class="qianyuTideGrid">'+tide.slice(0,3).map(z=>'<article><b>'+esc(z.zoneId||'片区')+'</b><small>'+esc(z.type||'未知')+' · 峰值 '+esc(z.peakHour??'未取得')+'</small><div class="tideBars">'+(z.values||[]).slice(0,12).map(v=>'<i style="height:'+Math.max(8,Math.min(100,Number(v||0)*100))+'%" title="'+esc(String(v))+'"></i>').join('')+'</div></article>').join('')+'</div>':'<p class="hint">导入 v2 JSON 后，这里会显示片区潮汐和阶段性分析结果。</p>';
+}
+function openQianyuImport(){
+ dialog('导入千舆 JSON 数据','<form class="stack" id="qianyuForm"><p class="hint">可粘贴千舆整段回复，系统会提取最后一个 JSON 代码块。数据只保存在当前页面。</p><label>读取 JSON 文件<input id="qianyuFile" type="file" accept=".json,.txt"></label><label>千舆回复或 JSON<textarea required rows="12" id="qianyuText" maxlength="120000"></textarea></label><p class="error" id="qianyuError"></p><button class="primary">导入并更新</button></form>');
+ $('qianyuFile').onchange=async e=>{const f=e.target.files[0];if(f&&f.size<=120000)$('qianyuText').value=await f.text()};
+ $('qianyuForm').onsubmit=e=>{e.preventDefault();try{const data=normalizeQianyu(extractQianyuJson($('qianyuText').value));qianyuByShop.set(shopKey(),{meta:{schemaVersion:data.schemaVersion,area:data.area,importedAt:new Date().toISOString(),sources:['json']},...data});renderQianyuWorkbench();$('modal').close();toast('千舆数据已导入，仅在本页使用')}catch(err){$('qianyuError').textContent=err.message}};
+}
+function copyQianyuPrompt(){navigator.clipboard?.writeText($('qianyuPrompt').value).then(()=>toast('已复制当前千舆专属提示词')).catch(()=>{ $('qianyuPrompt').select();toast('提示词已选中，请手动复制')})}
+$('qianyuCopy').onclick=copyQianyuPrompt;
+$('qianyuImport').onclick=openQianyuImport;
+$('siteQianyuPrompt').onclick=()=>{renderQianyuWorkbench();go('insight');setTimeout(()=>copyQianyuPrompt(),0)};
+$('siteQianyuImport').onclick=openQianyuImport;
+renderQianyuWorkbench();
 // BEGIN TRIP ENGINE
 function tripEngine(){
  const limit=6,minute=60000,dwell=3*minute;
