@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>铺链通　周边供应链探测与走廊拼单　PRD V1.0</title>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:#1d3438;background:#f5f6f3;font:16px/1.85 "Microsoft YaHei","PingFang SC",sans-serif}a{color:#016961;text-underline-offset:4px}button,input{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ef7e30;outline-offset:3px}button{border:1px solid #c3d3ce;border-radius:8px;background:white;color:#173e39;padding:5px 15px;font-weight:600}button:hover{border-color:#107061}nav{background:#123b38;color:#fff;height:100vh;overflow:auto;position:fixed;top:0;left:0;width:248px;padding:36px 20px;display:flex;flex-direction:column;gap:4px}nav a{color:#caddd7;text-decoration:none;padding:9px 10px;font-size:14px;border-radius:6px;display:flex;gap:10px;align-items:baseline}nav a span{font:12px Consolas,monospace;color:#9bc0b4}nav a.on,nav a:hover{background:#29534e;color:#fff}nav a.on span{color:#ffae69}nav strong{font-size:24px;padding-left:9px;letter-spacing:2px}nav strong:before{content:"";display:inline-block;width:15px;height:15px;border:5px solid #ff964f;border-radius:50% 50% 50% 2px;vertical-align:0;margin-right:12px;transform:rotate(-45deg)}nav small{color:#bbd1c8;display:block;padding:0 10px 25px;letter-spacing:1px}nav button{margin:24px 8px 0;background:transparent;color:white;border-color:#60817c}main{margin-left:248px}article{max-width:1100px;margin:0 auto;padding:48px 4.5vw 100px}header{margin-bottom:30px}header label,.tag{color:#a1440b;letter-spacing:1.2px;font-size:13px;font-weight:bold}h1{font-size:clamp(28px,3vw,43px);line-height:1.35;letter-spacing:-1px;margin:12px 0}h2{margin:56px 0 18px;border-top:1px solid #c5d3ce;padding-top:32px;font-size:27px;line-height:1.5;scroll-margin-top:12px;display:flex;align-items:baseline;gap:14px}h2 b{font:600 21px Consolas,monospace;color:#b14b16}h3{margin:32px 0 10px;font-size:20px;color:#065d51}p{margin:12px 0}header p{color:#516866;margin:10px 0;max-width:850px}li{margin:10px 0}ul,ol{padding-left:24px}li::marker{color:#097061;font-weight:700}.wrap{overflow-x:auto;margin:16px 0 22px;border:1px solid #cedbd6;border-radius:10px;background:white}table{border-collapse:collapse;width:100%;min-width:565px;font-size:14px;line-height:1.72}th,td{padding:12px 15px;text-align:left;vertical-align:top;overflow-wrap:break-word}th{background:#e0ece7;color:#164a42}td{border-top:1px solid #dee7e2}td:first-child{font-weight:600;min-width:100px}tr:nth-child(even) td{background:#fafbf9}code{font:14px Consolas,monospace;color:#0c6158;background:#e8f0ed;border-radius:4px;overflow-wrap:anywhere;padding:1px 4px}
+.demo{scroll-margin-top:20px;margin:22px 0 32px;padding:24px;border:1px solid #ccdcd5;background:#fff;border-radius:16px;box-shadow:0 5px 20px #1a403809}.demotop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.demotop strong{font-size:19px}.choices{display:flex;gap:5px}.choices button{padding:5px 11px;font-size:14px}.choices [aria-pressed=true]{background:#126457;color:white;border-color:#126457}.map{width:100%;height:auto;display:block;border-radius:10px;margin:16px 0 0;background:#f1f4ed}.figcap,.small{color:#516866;font-size:13px;line-height:1.7}.figcap{margin:7px 0 16px}.fee{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:14px}.fee input{width:88px;border:1px solid #b8cdc5;border-radius:6px;padding:3px 8px}.fee button{border:none;text-decoration:underline;color:#136758;font-weight:400}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;border-radius:10px;overflow:hidden;background:#dee9e4;margin:12px 0}.metrics div{background:#f2f7f5;padding:10px 14px}.metrics small{display:block;color:#4a6761}.metrics strong{font-size:clamp(20px,2vw,28px);font-variant-numeric:tabular-nums;line-height:1.4;color:#0d5e52}.metrics div:last-child{background:#fff0e4}.metrics div:last-child strong{color:#aa480e}.summary{font-size:15px;font-weight:600}.demo a{font-size:13px}.map text{font-family:"Microsoft YaHei",sans-serif}.map .node text{fill:white;font-weight:700;font-size:15px}.map .node circle{fill:#006655;stroke:white;stroke-width:3}.map .node.off circle{fill:#768782}.map .node.mine circle{fill:#c45213}#mobile{display:none}footer{font-size:13px;color:#526663;border-top:1px solid #cfddd7;margin-top:52px;padding-top:15px}
+@media(max-width:1050px){nav{width:210px;padding:24px 10px}main{margin-left:210px}article{padding:36px 26px}nav a{font-size:13px}.demo{padding:16px}}
+@media(max-width:840px){nav{display:none}#mobile{display:flex;position:sticky;top:0;z-index:5;background:#123b38;align-items:center;color:white;padding:12px 16px;gap:20px;justify-content:space-between}#mobile select{width:min(65vw,290px);background:#29534e;color:white;font:14px inherit;border:1px solid #6b8982;border-radius:6px;padding:8px}main{margin:0}article{padding:26px 16px 70px}.metrics{grid-template-columns:1fr 1fr}.demo{padding:12px}.choices button{padding:7px 12px}h2,.demo{scroll-margin-top:74px}h2{font-size:22px;margin-top:32px;padding-top:22px}h3{font-size:18px}.fee{gap:4px}.map{min-width:590px}.mapbox{overflow:auto}body{font-size:15px}.wrap{border-radius:6px}td,th{padding:9px 11px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@page{size:A4;margin:17mm 15mm} @media print{body{background:#fff;font-size:10pt;line-height:1.6;print-color-adjust:exact;-webkit-print-color-adjust:exact}main{margin:0}article{padding:0}nav,#mobile,.choices,.fee button{display:none}h1{font-size:24pt}h2,h3{break-after:avoid}h2{margin-top:22pt;font-size:16pt;padding-top:12pt}h3{font-size:13pt;margin-top:15pt}table{min-width:0;font-size:9pt;line-height:1.5}td,th{padding:6pt}tr,li,.demo{break-inside:avoid}thead{display:table-header-group}.wrap{overflow:visible}.demo{box-shadow:none}.map{min-width:0}.metrics{grid-template-columns:repeat(4,1fr)}.metrics strong{font-size:16pt}code{font-size:9pt}p{orphans:2;widows:2}}
+</style></head><body><nav><strong>铺链通</strong><small>产品需求文档　V1.0</small><a href="#demo"><span>试</span>八店议价演练</a><a href="#s01"><span>01</span>产品决策</a><a href="#s02"><span>02</span>从选铺到日常进货</a><a href="#s03"><span>03</span>附近供应商一键计数</a><a href="#s04"><span>04</span>同路门店如何成团</a><a href="#s05"><span>05</span>供应商报价与运费分摊</a><a href="#s06"><span>06</span>排线、锁货与履约</a><a href="#s07"><span>07</span>一张地图的三级信息</a><a href="#s08"><span>08</span>与现有铺链通的接入方案</a><a href="#s09"><span>09</span>验收与试点决策</a><button onclick="window.print()">打印 / 保存 PDF</button></nav><div id="mobile"><b>铺链通</b><select id="jump" aria-label="跳转章节"><option value="demo">八店议价演练</option><option value="s01">产品决策</option><option value="s02">从选铺到日常进货</option><option value="s03">附近供应商一键计数</option><option value="s04">同路门店如何成团</option><option value="s05">供应商报价与运费分摊</option><option value="s06">排线、锁货与履约</option><option value="s07">一张地图的三级信息</option><option value="s08">与现有铺链通的接入方案</option><option value="s09">验收与试点决策</option></select></div><main><article><header><label>产品评审稿　V1.0　　2026 年 12 月 24 日</label><h1>周边供应链探测与走廊拼单</h1><p>门店选好了，接下来要解决三件事。附近谁能送、和谁一起买、算上配送费到底能省多少？</p><div class="small">适用团队为产品、设计、地图算法、前后端开发、测试及试点运营。本文描述拟新增能力。除明确引用的项目现状和接口说明外，门槛、金额、路线与验收目标均为评审建议或虚构算例。</div></header><section class="demo" id="demo"><div class="demotop"><strong>8 家咖啡店，明早一起进牛奶</strong><div class="choices" aria-label="当前参与店数"><button type="button" data-n="8" aria-pressed="true">8 店</button><button type="button" data-n="7" aria-pressed="false">7 店</button><button type="button" data-n="6" aria-pressed="false">6 店</button><button type="button" data-n="5" aria-pressed="false">5 店</button></div></div>
+<div class="mapbox"><svg viewBox="0 0 800 228" class="map" role="img" aria-label="虚构的八站配送线路，D 为本店。河对岸的门店 X 由于绕行过大进入候补。">
+<defs><pattern id="blocks" x="0" y="0" width="96" height="75" patternUnits="userSpaceOnUse"><rect width="90" height="69" fill="#e2e9df" rx="5"/><path d="M52 0V69M0 45H52" stroke="#f1f4ed" stroke-width="4"/></pattern></defs>
+<rect width="800" height="228" fill="url(#blocks)"/><path d="M-10 85Q170 66 293 68T516 69T820 45" stroke="#b3dce4" stroke-width="25" fill="none"/><path d="M105 0V228M665 0V228M0 203H800M380 100V228M516 93V228M0 29H800" fill="none" stroke="#fff" stroke-width="8"/>
+<path d="M0 167H221L280 117H375L445 150H540L617 116H800" stroke="#fff" stroke-width="21" stroke-linejoin="round" fill="none"/>
+<path d="M375 117L280 117L221 167H105V29H380" fill="none" stroke="#927a6b" stroke-dasharray="5 6" stroke-width="2"/>
+<circle cx="380" cy="29" r="13" fill="#fff" stroke="#9b614a" stroke-width="2"/><text x="380" y="34" text-anchor="middle" fill="#924823" font-size="15">X</text>
+<rect x="402" y="12" width="242" height="32" rx="8" fill="#fff"/><text x="414" y="33" fill="#89401c" font-size="14">隔河候补　绕行增加 18 分钟</text>
+<text x="166" y="78" fill="#286378" font-size="13">河 道</text><path d="M0 117H375M445 150V228M617 116V228" stroke="#fff" stroke-width="6" fill="none"/>
+<polyline id="active" fill="none" stroke="#00715c" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="26" y="147" width="48" height="40" rx="9" fill="#133f3d"/><text x="50" y="172" text-anchor="middle" fill="white" font-size="15">批仓</text>
+<g class="node " transform="translate(135 167)"><circle r="16"/><text text-anchor="middle" y="5">A</text></g><g class="node " transform="translate(221 167)"><circle r="16"/><text text-anchor="middle" y="5">B</text></g><g class="node " transform="translate(280 117)"><circle r="16"/><text text-anchor="middle" y="5">C</text></g><g class="node mine" transform="translate(375 117)"><circle r="16"/><text text-anchor="middle" y="5">D</text></g><g class="node " transform="translate(445 150)"><circle r="16"/><text text-anchor="middle" y="5">E</text></g><g class="node " transform="translate(540 150)"><circle r="16"/><text text-anchor="middle" y="5">F</text></g><g class="node " transform="translate(617 116)"><circle r="16"/><text text-anchor="middle" y="5">G</text></g><g class="node " transform="translate(729 116)"><circle r="16"/><text text-anchor="middle" y="5">H</text></g>
+<rect x="336" y="143" rx="6" width="77" height="27" fill="#fff2e8"/><text x="374" y="161" fill="#9b400d" font-size="14" text-anchor="middle">本店 3 箱</text>
+<text x="22" y="215" font-size="13" fill="#47615a">虚构路网示意　彩色为参与店，灰色为退出店</text><text x="779" y="215" font-size="13" fill="#47615a" text-anchor="end">冷藏配送　单仓单车</text></svg></div>
+<div class="figcap">切换店数，观察退团如何影响每箱单价和分摊。手机可左右滑动查看全部站点和下方表格。示意图沿用原站序，仅用于议价演练，未调用实际算路服务。</div>
+<div class="fee"><label>整车冷链费　<input id="fee" type="number" min="0" max="99999" step="0.01" value="120" inputmode="decimal"> 元</label><button id="reset">恢复示例</button><span class="small">本店单采 276 元，预算上限 240 元</span></div>
+<div aria-live="polite"><div class="metrics"><div><small>全团报量</small><strong id="m0">—</strong></div><div><small>每箱团价</small><strong id="m1">—</strong></div><div><small>D 店应付</small><strong id="m2">—</strong></div><div><small>D 店节省</small><strong id="m3">—</strong></div></div>
+<div id="tip" class="summary"></div><div id="bill" class="small"></div></div><a href="#s05">查看阶梯报价和分账公式 ↓</a></section><h2 id="s01"><b>01</b>产品决策</h2>
+<p><strong>门店确认位置后，沿用同一张地图，回答三个问题。附近谁能送、和谁一起买、算上配送费到底能省多少？</strong></p>
+<p>建议在现有“顺路拼单”下保留“临时取送”，新增“走廊集采”。店主可以从选址工作台直接进入，也可以单独登记老店。每条走廊由一个发货仓、一组有明确需求的门店、一个配送时段和一条可执行路线组成。门店合并采购量争取阶梯价，各自确认自己的账单。</p>
+<h3>推荐先跑通一条街</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>决策项</th>
+<th>首轮建议</th>
+<th>取舍与验证</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>地区与人群</td>
+<td>广州天河一处商圈，招募 8～10 家独立咖啡店和 2 家可报价供应商</td>
+<td>沿用既有调研区域。试点店铺、仓库、运价均待招募核实</td>
+</tr>
+<tr>
+<td>首批物料</td>
+<td>先用同款标准杯具验证报价与分摊，再用同款冷藏牛奶验证温区和时窗</td>
+<td>同规格、同包装、可数箱，便于比价。冷链能力未确认时只演练</td>
+</tr>
+<tr>
+<td>成团规模</td>
+<td>建议每团 3～10 店，单仓、单车、单品、单温区、同日一趟</td>
+<td>供应商可提高最低店数和起订量。多仓混装、多车调度留待后续</td>
+</tr>
+<tr>
+<td>首期交付</td>
+<td>门店定位、分层计数、需求聚合、选仓询价、路线复核、逐店账单、双方确认和签收记录</td>
+<td>平台生成可执行的采购清单。支付、代收、自动派车和争议赔付暂由线下处理</td>
+</tr>
+</tbody></table></div>
+<p><strong>核心指标</strong>为每周“按时收齐且到店成本下降”的门店订单数。一店一团计一次，须有可比单采凭证、确认报价、实际签收时间和最终费用。缺基线的订单单列，不能计入节省成果。</p>
+<h2 id="s02"><b>02</b>从选铺到日常进货</h2>
+<h3>店主操作路径</h3>
+<ol>
+<li><strong>确认门店。</strong> 在选址页选中候选铺位，点“定为我的门店”。若当前选中的是推荐片区中心，先选择实际铺位和收货入口。老店可从首页“已有门店，直接进货”搜索、定位或落点。</li>
+<li><strong>切换工作台。</strong> 沿用地图实例、行业、店型和筛选偏好，镜头平移到收货点。顶部显示“选址 / 日常进货”，可随时切回，保留备选铺位与成本试算。首次切换只生成门店草稿。</li>
+<li><strong>看供应。</strong> 选择品类、规格和查询范围，点“探测附近供应商”。右上角先显示已检索的线索，再显示确认配送和可报价的数量。点数字展开商家列表并高亮地图。</li>
+<li><strong>看同路需求。</strong> 点“找同路门店”，优先展示已授权的可加入团。无合适团时可新建，填数量、收货时间、可接受的最高到店总价。发布前预览对外可见内容。</li>
+<li><strong>看自己的账。</strong> 进入团详情，在 7 店阶段看到“再加 3 箱可降一档”。凑齐 8 店后，D 店看到“本店 3 箱，预计 07:43 卸完，含运费共 231 元”。切换报价后，路线、分摊和本店差额一起更新。</li>
+<li><strong>确认与收货。</strong> 供应商锁定报价和可供量，各门店确认同一版本，供应商接单后才生成分拣单。到货后门店确认实收数量、到达时间及异常，可复制本次需求发起下周新团。</li>
+</ol>
+<h3>页面与操作边界</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>页面</th>
+<th>首屏重点</th>
+<th>主操作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>进货地图</td>
+<td>门店、品类、半径、计数、候选走廊、更新时间</td>
+<td>探测附近供应商、找同路门店</td>
+</tr>
+<tr>
+<td>走廊详情</td>
+<td>参与店数、已报量、成团门槛、下一阶价格缺口、截单时间</td>
+<td>加入、调整数量、退出或候补</td>
+</tr>
+<tr>
+<td>供应商报价台</td>
+<td>汇总需求、温区、预计停靠数、车型、可装余量、配送成本</td>
+<td>提交阶梯报价、锁货、接单或拒绝</td>
+</tr>
+<tr>
+<td>本店确认页</td>
+<td>商品价、运费、附加费、单采基线、差额、预计卸货完成时间</td>
+<td>确认本版报价或退回修改</td>
+</tr>
+<tr>
+<td>送货与签收</td>
+<td>仓库装货清单、顺序、可收货时间、各站状态</td>
+<td>发车、签收、登记缺货或迟到</td>
+</tr>
+</tbody></table></div>
+<p>匿名用户可以试算。要跨次保存门店或参与真实团，需绑定可验证的门店身份和操作权限。首期可用受邀门店账号，买方与供货方角色分开。共享大厅的访客 Cookie 无法证明店铺归属。</p>
+<h2 id="s03"><b>03</b>附近供应商一键计数</h2>
+<p><strong>默认 5 公里，可选 3、5、10、15 公里。</strong> 以收货入口为固定中心，半径用于找线索。单独保存供应商声明的服务范围，用门店落点与服务围栏做包含判断，最后核对道路可达性、班次和商品条件。拖动地图不会偷偷改变门店。</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>筛选类别</th>
+<th>初始检索词示例</th>
+<th>需要供应商补证的信息</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>生鲜批仓</td>
+<td>农批市场、果蔬批发、生鲜配送中心</td>
+<td>实际出货口、供货品种、截单及出车时间</td>
+</tr>
+<tr>
+<td>冻品冷链仓</td>
+<td>冷冻食品批发、冷库、冷链配送</td>
+<td>冷藏或冷冻能力、车辆温区、可承运时长</td>
+</tr>
+<tr>
+<td>包材耗材商</td>
+<td>餐饮包材、纸杯批发、一次性餐具</td>
+<td>箱规、口径、材质、印刷要求、最低起订量</td>
+</tr>
+<tr>
+<td>源头工厂</td>
+<td>食品加工厂、乳品厂、包装制品厂</td>
+<td>是否对小店供货、发货仓、渠道限制和起订量</td>
+</tr>
+</tbody></table></div>
+<h3>计数要能追溯到名单</h3>
+<ul>
+<li><strong>周边线索</strong>按检索命中的去重经营点计算。优先使用 POI ID。跨来源用商户绑定的 POI 或已核实仓点关联。名称相同但地址不同保留分店，疑似重复标记待核。多类可重叠，总数按并集计算。</li>
+<li><strong>确认可配送</strong>在上述点位中，仅计已核验出货能力、品类匹配、服务围栏覆盖门店、班次有效且路线通过的仓点。只有门头、经营地址或地图电话的地点保留在线索层。</li>
+<li><strong>本次可报价</strong>在可配送仓点中，仅计已确认对应商品、可供量、订单门槛与报价有效期的仓点。无需求数量时显示“填写数量后核价”。同一供应商有多个仓时，另列企业数。</li>
+<li><strong>示例看板</strong>显示“5 公里内检出 42 个地点，9 个确认可送，3 个可报本单”。点击 9 应打开恰好 9 条匹配记录，并解释每一项依据。圈外可送仓单列为补充推荐，避免污染圈内计数。</li>
+</ul>
+<h3>查询、刷新与异常</h3>
+<p>使用<a target="_blank" rel="noreferrer" href="https://lbs.amap.com/api/webservice/guide/api-advanced/newpoisearch">高德 POI 搜索 2.0</a>的周边或多边形检索。服务端按关键词和类别分批查询、分页、去重，按统一 GCJ-02 坐标和未舍入距离复查边界。自定义围栏由应用判断，服务范围可由供应商绘制或登记。命中搜索结果只能反映本次检索覆盖。</p>
+<p>点击探测或确认变更筛选时刷新。每次附查询编号，拒绝旧响应覆盖新中心。结果注明查询时刻、成功类别、截断或配额状态。部分失败显示“已检出至少 N 个地点，冻品待重试”。完全失败显示“暂时无法查询”，保留带时间的上次结果。成功且结果为空才显示 0。单纯缩放、动画或打开列表不重复扣费。</p>
+<h2 id="s04"><b>04</b>同路门店如何成团</h2>
+<h3>把潜在同业与真实订单分开</h3>
+<p>地图可以用同业地点分布提示开团机会，只有主动提交或明确授权参与的门店进入采购池。以咖啡店、粉面馆等店型做推荐，实际合量按商品、品牌、规格、单位、温区、配送日与可供仓库判断。不同店型买同款牛奶可以合并，同为咖啡店但乳品规格不同则分团。</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>进入条件</th>
+<th>处理方式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>可合并商品</td>
+<td>匹配标准商品编号与箱规。牛奶按品牌、品名、每盒容量、每箱盒数和温区核对。替代品须逐店同意后再组团</td>
+</tr>
+<tr>
+<td>收货约束</td>
+<td>登记最早收货、最晚卸完、每站服务时长、货车停靠入口。不同时间窗按路线逐站判断，无需强制所有门店同时营业</td>
+</tr>
+<tr>
+<td>可交付数量</td>
+<td>仓库可承诺数量覆盖整团，装车总重、总体积、最长边和车辆有效载荷均可核实。温区冲突、不可叠放未确认或容量不足则拆团</td>
+</tr>
+<tr>
+<td>价格与授权</td>
+<td>参与门店可设置总价上限。仅汇总已同意的有效需求，未确认、重复、失效或候补需求不进入锁价数量</td>
+</tr>
+</tbody></table></div>
+<h3>走廊识别规则</h3>
+<ol>
+<li><strong>生成候选。</strong> 对每个可供仓和配送日单独计算。先按仓库服务区、订单规格和班次过滤，再用路网时间建立有方向的门店邻接关系。直线近、同街名、同区县只用于缩小查询范围。</li>
+<li><strong>验证顺路。</strong> 首轮建议同向相邻站车程不超过 12 分钟。将新店插入可行站序，计算新旧全程里程差和完工时间差。建议增驶不超过 3 公里且增时不超过 12 分钟，增时含等待和卸货。首店按仓库服务条件检查。阈值均可按仓和城市配置。</li>
+<li><strong>整团复算。</strong> 先试最早关窗的门店，依次比较可插位置，增加门店后允许重新排线。对整条候选路线复核所有收货窗口、仓库班次、温区、返仓要求和单车容量。超长链条按路网断点拆分，不能只凭局部邻接通过。</li>
+<li><strong>选出推荐团。</strong> 先剔除硬约束冲突，再优先满足已确认成员，比较可服务店数、各店到店价和路线里程。同一批门店、同一报价下取可行方案中总里程较短者，里程相同时优先总用时短者。候选搜索不保证全局最优。</li>
+<li><strong>解释结果。</strong> 每个门店展示“同路可加入”“候补，等待下一班”或具体拒绝原因。跨行政区可同团，供应商禁送区、车型限制或绕行过大则排除。不可达或路段缺失时不显示为已验证走廊。</li>
+</ol>
+<p><strong>反例验收</strong>　甲店离线路仅 400 米，隔河绕行增加 4.8 公里、18 分钟，排入候补。乙店相距 1.2 公里，沿主路增加 1.6 公里、7 分钟，且全团仍准时，可进入报价。数值为构造测试，不代表天河实测。</p>
+<h3>从候选到锁团</h3>
+<p>建议默认截单前允许增减数量。达到最低店数与起订量后可向多家供应商询价，未达标仍可看预估阶梯。报价选择、增员、减员或改时段均产生新版本。<strong>只要任一店的价格、站序、时窗或商品变化，旧确认失效。</strong> 截单后新增需求只进下一班，避免已承诺的价格反复变动。</p>
+<h2 id="s05"><b>05</b>供应商报价与运费分摊</h2>
+<p><strong>推荐主按钮写“看本店到手价”。</strong> 店主先看本店几箱、含运费应付、比单买差多少、能否准时收到，再按需展开全团总价和计算依据。</p>
+<h3>报价必须能比较</h3>
+<ul>
+<li>供应商填写仓库、可供箱数、阶梯价、最低店数与起订箱数、报价有效期、含税口径、整车配送费、冷链或特殊停靠费、返仓要求、备货与发车窗口。总价包含哪些费用需逐项勾选，避免重复收费。</li>
+<li>同一需求向不同供应商询价时只提供商品、数量、站数、约束和必要的配送区域。各家独立报价。按满足承诺的到店总价排序，附每店费用、预计卸完时间和报价有效期。买方不能看到其他门店的采购底价。</li>
+<li>商品阶梯采用<strong>整单同档</strong>。达到门槛后所有合格箱数应用该档单价。进度条显示“还差 3 箱，每箱可再降 6 元”。展示的是供应商承诺的价格表，平台不预设折扣。</li>
+</ul>
+<h3>账单公式</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>计算及规则</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>合计箱数 Q</td>
+<td>本团有效需求箱数之和。候补、失效及不兼容商品不计入</td>
+</tr>
+<tr>
+<td>单店货款</td>
+<td>本店箱数 × Q 对应的整单阶梯价</td>
+</tr>
+<tr>
+<td>共享运费</td>
+<td>首期同一标准品、每店一站，默认按不同门店均摊。若团内采购量差异大，可在开团时选择按箱数占比分摊，锁价后不可单方改变</td>
+</tr>
+<tr>
+<td>专属附加费</td>
+<td>只有触发特殊停靠或额外服务的门店承担，须事先披露并经该店确认。整车冷链费若已含在运费中不再加收</td>
+</tr>
+<tr>
+<td>本店到手价</td>
+<td>本店货款 ＋ 本店共享运费份额 ＋ 专属附加费。另列每箱到手价</td>
+</tr>
+<tr>
+<td>本店节省</td>
+<td>同日、同规格、同数量及同税费口径的单采到店总额减去本店到手价。基线缺失显示“待补单采价格”，基线为 0 不计算百分比</td>
+</tr>
+</tbody></table></div>
+<p>金额统一按分计算。分摊先取整分，余分按小数余数从大到小分配，余数相同按团内固定门店编号升序加 1 分。各店分摊之和必须等于整车共享运费。若有店超预算则阻止锁价，有店比单采贵则单独提醒并要求该店明确接受。</p>
+<h3>议价算例　8 家咖啡店明早拼牛奶</h3>
+<p>以下为虚构报价。每店 3 箱，同款冷藏牛奶每箱 12 盒，每盒 1 升。单采每箱 84 元，另付每店配送费 24 元。团购最低 6 店且至少 18 箱，18～23 箱每箱 78 元，24 箱起每箱 72 元。冷链整车 120 元，包含常规停靠费，无其他附加费。假设仓库库存、车型和收货时间均已通过复核。</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>箱数与货款</th>
+<th>共享运费</th>
+<th>全团到手价</th>
+<th>本店到手价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>8 店各自采购</td>
+<td>24 箱，2,016 元</td>
+<td>分别付费，共 192 元</td>
+<td>2,208 元</td>
+<td>276 元</td>
+</tr>
+<tr>
+<td>8 店集采</td>
+<td>24 箱，1,728 元</td>
+<td>120 元</td>
+<td>1,848 元</td>
+<td>231 元，省 45 元</td>
+</tr>
+<tr>
+<td>1 店退出，余 7 店</td>
+<td>21 箱，1,638 元</td>
+<td>120 元</td>
+<td>1,758 元</td>
+<td>251.14 或 251.15 元</td>
+</tr>
+<tr>
+<td>仅余 5 店</td>
+<td>15 箱</td>
+<td>不锁价</td>
+<td>未达到两项门槛</td>
+<td>可候补或改为单采</td>
+</tr>
+</tbody></table></div>
+<p><strong>8 店合计节省 360 元，约 16.3%。</strong> 其中货款少 288 元，配送费少 72 元。7 店时 2 家分摊 17.15 元，5 家分摊 17.14 元。若某店设置 240 元上限，退出后的新报价将超限，应暂停确认并建议补齐 3 箱或更换供应商。禁止在原 8 店账单下直接删人发车。</p>
+<h2 id="s06"><b>06</b>排线、锁货与履约</h2>
+<h3>服务端先排站序，再核货车路线</h3>
+<ol>
+<li><strong>准备参数。</strong> 选定单仓、单车、实际车型、车身尺寸、核定载重、可用容积、发车时刻、返仓选项与各店收货点。仓库给出温区和最长在途时间，装卸耗时单独登记。首期未核实关键车辆条件时只允许试算。</li>
+<li><strong>排线。</strong> 接入<a target="_blank" rel="noreferrer" href="https://lbs.amap.com/api/logistic-service/guide/line-scheduling/route-scheduling">高德物流排线调度服务</a>，指定有限车辆、货车配送、距离优先、等待时间和站点服务窗。检查响应有且只有一辆车承运全部门店。漏站、分车或未分配订单均需重新分团。</li>
+<li><strong>复核。</strong> 将排定顺序传给<a target="_blank" rel="noreferrer" href="https://lbs.amap.com/api/logistic-service/guide/wagon_path/truck-route-plan-basis">货车路径规划基础版</a>，取得实际道路几何、里程、耗时与限行提示。该接口按输入顺序经过途经点，最多 16 个途经点。末店结束和回仓的里程口径必须统一。若需保持既有站序并追加单点，可另评估<a target="_blank" rel="noreferrer" href="https://lbs.amap.com/api/logistic-service/guide/line-scheduling/scheduling-insert">插单排线服务</a>。</li>
+<li><strong>逐站重放。</strong> 到达时刻等于上站完成时刻加本段行驶时间，卸完时刻等于到达与最早可收时刻的较晚值加服务时间。任一站卸完晚于关窗、超最长在途时间或触发限行，均需调整方案。返仓班次继续校验末店回仓段。</li>
+<li><strong>签发结果。</strong> 返回路线版本、计算时刻、里程、预计结束、等待、卸货、最紧张一站的剩余分钟数及道路来源。对外用“本次推荐路线”。若无货车权限、路况过期或接口失败，只保留明确标注的模拟报价，禁止进入正式发车。</li>
+</ol>
+<p>上述排线和货车规划均为高德收费物流服务，需先核实试用或商务授权、配额与实际字段。现有普通驾车矩阵适合演示，不具备货车通行校验能力。路网结果也不能代替司机核对临时封路、装卸入口和车辆实际状况。</p>
+<h3>八站验算样本</h3>
+<p>虚构样本从仓库 07:00 装完发车，各站卸货 4 分钟，允许提前到达后等待。表内里程和时刻用于验收算法。全程按末店结束计算，不含返仓。</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>站点</th>
+<th>增驶公里 / 分钟</th>
+<th>可收至卸完窗口</th>
+<th>预计抵达</th>
+<th>卸完</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A</td>
+<td>3.2 / 10</td>
+<td>07:10～07:30</td>
+<td>07:10</td>
+<td>07:14</td>
+</tr>
+<tr>
+<td>B</td>
+<td>1.1 / 4</td>
+<td>07:15～07:35</td>
+<td>07:18</td>
+<td>07:22</td>
+</tr>
+<tr>
+<td>C</td>
+<td>0.9 / 3</td>
+<td>07:30～07:45</td>
+<td>07:25</td>
+<td>07:34</td>
+</tr>
+<tr>
+<td>D</td>
+<td>1.2 / 5</td>
+<td>07:30～07:55</td>
+<td>07:39</td>
+<td>07:43</td>
+</tr>
+<tr>
+<td>E</td>
+<td>0.8 / 3</td>
+<td>07:45～08:00</td>
+<td>07:46</td>
+<td>07:50</td>
+</tr>
+<tr>
+<td>F</td>
+<td>1.4 / 5</td>
+<td>07:50～08:15</td>
+<td>07:55</td>
+<td>07:59</td>
+</tr>
+<tr>
+<td>G</td>
+<td>0.7 / 3</td>
+<td>08:00～08:15</td>
+<td>08:02</td>
+<td>08:06</td>
+</tr>
+<tr>
+<td>H</td>
+<td>1.1 / 4</td>
+<td>08:00～08:20</td>
+<td>08:10</td>
+<td>08:14</td>
+</tr>
+</tbody></table></div>
+<p>全程 10.4 公里，行驶 37 分钟，C 店等待 5 分钟，卸货 32 分钟，共 74 分钟。H 店仅余 6 分钟。若 G 店之后再加 7 分钟，H 店 08:21 才能卸完，当前顺序必须拒绝。可尝试重排，仍不满足则转下班。</p>
+<h3>订单状态与失败处理</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>状态</th>
+<th>触发动作</th>
+<th>失败或变更</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>招募中</td>
+<td>店主报量，系统显示距起订和下一档还差多少</td>
+<td>可修改或退出，重复提交只保留同店同团最新一份</td>
+</tr>
+<tr>
+<td>待报价</td>
+<td>达到门槛，按仓询价并核对路线</td>
+<td>供应商可拒绝或改可供量。无人报价则结束或征得同意后再开团</td>
+</tr>
+<tr>
+<td>待全员确认</td>
+<td>供应商限时预留本团库存，门店逐一接受同一版本</td>
+<td>报价到期、退团、库存不足或改价则释放原预留，重算并重新确认。失联不能视为同意</td>
+</tr>
+<tr>
+<td>已锁团</td>
+<td>份额、报价、路线均有效，全部确认且供应商接单。原子提交预留与分拣单</td>
+<td>锁团后不能静默退团。缺货、改时或换车需登记异常，受影响方案重新确认或取消</td>
+</tr>
+<tr>
+<td>配送中</td>
+<td>仓库核对实装、温区与发车条件，司机按站确认</td>
+<td>迟到、拒收、温区异常或短装单独登记。不得将异常站自动记为签收</td>
+</tr>
+<tr>
+<td>已完成 / 已取消</td>
+<td>门店核对实收与费用，异常处理完结后归档</td>
+<td>已取消团释放未消耗预留，保留变更记录。再来一单重新询价和算路</td>
+</tr>
+</tbody></table></div>
+<p>每次写入带团版本和幂等键。最后一批库存被两个团同时申请时，只允许库存充足的一方成功，另一方回到待报价。此处需新增跨团预留与释放台账，独立商家端已有的“同一询单只能留一家”不能承担该职责。</p>
+<h2 id="s07"><b>07</b>一张地图的三级信息</h2>
+<p>采用高德 JS API 2.0 承载底图，按需加载 <a target="_blank" rel="noreferrer" href="https://lbs.amap.com/api/loca-v2/intro">Loca 2.0</a> 呈现密度、分组与供需飞线。下列级别为首轮交互默认值。缩放等级随设备视口变化，中观另设“看 1 公里 / 3 公里”，按实际地理范围调整镜头。</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>视角</th>
+<th>地图主体</th>
+<th>老板看到的结论与动作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>城市 / 区级，z &lt; 12</td>
+<td>已授权消费热力、农批及冷链集散点、仓到商圈的活跃走廊飞线。线宽按同一品类已确认箱数分档</td>
+<td>“哪一片需求集中？”点击走廊定位到片区，查看近 7 天有效团数和最近截单时间</td>
+</tr>
+<tr>
+<td>商圈级，12 ≤ z &lt; 16</td>
+<td>15 分钟路网可达圈、同业分布、主动报量门店密度、不同走廊色带和右上供应商计数</td>
+<td>“我能跟哪一团？”选择走廊，联动剩余箱数、截单倒计时、本店费用和路线</td>
+</tr>
+<tr>
+<td>街道级，z ≥ 16</td>
+<td>门店入口、卸货点、真实道路轨迹、竞品点位、可核验的步行动线、遮挡和道路阻隔</td>
+<td>“货车停哪儿，顾客从哪进？”点入口查看风险卡，可纠偏、补充现场证据、重新核路</td>
+</tr>
+</tbody></table></div>
+<h3>颜色、图形与交互</h3>
+<ul>
+<li>每条走廊使用固定色和编号，聚落边界仅包络沿路相连的街段。道路证据不足时只画点或线，不跨河涂满整片。飞线表示供需关系，实线表示已复核路径，虚线表示待核，配文字图例。</li>
+<li>中观默认以门店为起点展示 15 分钟驾车可达范围，可切步行。使用<a target="_blank" rel="noreferrer" href="https://lbs.amap.com/api/me-api/documents/other/other/isochrone">企业智图可达圈接口</a>前核实权限。标明起点、方式、计算时间。仓到店的货车路线单独核验。缺少等时圈服务时隐藏图层，可显示带半径标签的距离圈。</li>
+<li>以 <code>zoomend</code> 为切换时机，建议边界设 0.3 级回切缓冲。保持门店、所选团、报价草稿和地图中心。选中团时优先展示该团，切层不发起新询价或重新排线。右上数字仅随查询和已确认事件更新，注明时刻，禁止随机跳动。</li>
+<li>桌面左栏选择商品，右栏展示本店账单，地图中间保留路线。手机采用底部半屏卡和固定“看本店到手价”按钮。无 WebGL 或低性能设备降级为 2D 折线与列表，支持减弱动态效果。</li>
+</ul>
+<h3>街道风险卡与证据等级</h3>
+<p>建议独立展示“到店便利度”，满分 100。卸货可达 35 分、通行阻隔 25 分、招牌可见性 20 分、步行入口便利 20 分。每项按通过、受限、不可用分别取满分、半分、零分。四项齐备再求和，缺一项显示“待核验 3/4”等进度。货车禁行或无可用卸货点直接标为本车型不可送，分数不能抵消。</p>
+<p>每项附证据来源、采集日期、适用时段和纠错入口。临街竞品只展示已定位的同类门店，点击可核查名称和距离。人流轨迹、真实消费热力和视觉遮挡需单独取得授权数据或现场记录。缺失时分别显示“步行推荐路径”“平台报量热度”或“待实勘”，避免将门店密度误读成消费或客流。</p>
+<h2 id="s08"><b>08</b>与现有铺链通的接入方案</h2>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>当前项目</th>
+<th>可复用</th>
+<th>本轮新增或调整</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>主站 <code>app.js</code>、<code>site-scene.js</code></td>
+<td>地点选择、行业偏好、备选铺位、地图实例、2D 降级</td>
+<td>从 <code>#site</code> 到 <code>#pool</code> 的门店上下文，切换图层时保留视角与草稿。日常进货与选址各自保存筛选条件</td>
+</tr>
+<tr>
+<td>附近供应商 <code>fetchMarket / rankShops</code></td>
+<td>本地多词检索、名称与坐标去重</td>
+<td>在 Worker 增加限额聚合接口。公开版目前每次内嵌查询一个关键词，原列表只取少量展示项，无法直接作为计数</td>
+</tr>
+<tr>
+<td>拼单 <code>tripEngine / createHall / calcPool</code></td>
+<td>需求卡片、预览确认、版本冲突处理、体积与成本试算思路</td>
+<td>保持原有最多 6 人、多取多送逻辑。新建单仓多卸模型，支持 8～10 店、阶梯价、温区、时间窗和返仓约束</td>
+</tr>
+<tr>
+<td><code>商家端/api.mjs</code> 与 <code>core.mjs</code></td>
+<td>角色校验、规格归一、库存确认时间、核销交互</td>
+<td>增加仓库、配送围栏、班次、阶梯报价、跨团库存预留和逐店签收。独立 4191 尚未与主站接通</td>
+</tr>
+<tr>
+<td><code>pulian-public/worker.mjs</code> 与 D1</td>
+<td>地图服务代理、额度、共享大厅、测试框架</td>
+<td>先整理未跟踪的地图模块，再支持多份数据库迁移。现有构建仅处理 <code>0000_trips.sql</code>，商家表在独立目录</td>
+</tr>
+</tbody></table></div>
+<h3>建议新增的数据与接口</h3>
+<p>下表为设计契约，尚未在主站实现。独立维护采购团和原拼单，避免新状态污染历史订单。坐标统一为 GCJ-02，经度在前。金额用分，路程用米，时长用秒，时间戳内部用毫秒，调用外部接口时按字段换算。展示采用北京时间。</p>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>对象</th>
+<th>关键字段</th>
+<th>建议操作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>门店、仓库与服务区</td>
+<td>所有者、门店入口、仓点、围栏、可服务品类、班次、车型、温区、核验时刻</td>
+<td><code>POST /supply/probe</code> 返回三层计数、去重名单、来源和失败类别</td>
+</tr>
+<tr>
+<td>集采团与需求</td>
+<td>团 ID、版本、商品、箱规、门店、箱数、时间窗、最高到店价、授权状态</td>
+<td><code>POST /corridors/preview</code> 预览分组，<code>POST /corridors/join</code> 提交需求</td>
+</tr>
+<tr>
+<td>供应商报价与路线</td>
+<td>报价版本、档位、有效期、运费方式、仓车配置、每站时刻、里程、路况来源</td>
+<td><code>POST /corridors/quote</code> 提交商家报价，<code>POST /corridors/review</code> 计算可行性和逐店账单</td>
+</tr>
+<tr>
+<td>确认、库存和签收</td>
+<td>逐店确认、预留数量、过期时间、请求幂等键、异常状态、实际费用</td>
+<td><code>POST /corridors/confirm</code> 确认，<code>/lock</code> 锁团，<code>/cancel</code> 取消，<code>/receipt</code> 登记实收，均沿用同一路径前缀</td>
+</tr>
+</tbody></table></div>
+<h3>隐私、成本与失败保护</h3>
+<p>公开地图只显示授权汇总。建议某区域少于 3 家参与时隐藏需求热度和精确坐标。普通门店看自己的账单与其他站概况。参与报价的供应商只见必要的汇总信息，接单后按履约需要查看获授权收货点。向地图接口仅传算路必要的位置、车辆和窗口参数。平台密钥保留在服务端。</p>
+<p>按门店与日期限制检索和排线请求，记录一次团从预览到接单的调用数和费用。检索结果的保存范围与期限按实际数据授权配置。门店变更后清理过时方案，报价前重核路线。网络失败可保留草稿，且不写入正式订单。生产、演示和测试数据隔离。</p>
+<h2 id="s09"><b>09</b>验收与试点决策</h2>
+<h3>上线前必测</h3>
+<div class="wrap"><table>
+<thead>
+<tr>
+<th>编号</th>
+<th>输入或故障</th>
+<th>预期结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>T01</td>
+<td>选中推荐片区、已有门店、切换模式再返回</td>
+<td>片区须补门牌与入口。原成本方案保留，旧查询不覆盖新店</td>
+</tr>
+<tr>
+<td>T02</td>
+<td>5 公里边界分别为 4,999、5,000、5,001 米。一个仓命中两类</td>
+<td>前两条纳入，第三条排除。总数去重，点开与名单双向一致</td>
+</tr>
+<tr>
+<td>T03</td>
+<td>部分类别超时、全部失败、成功无结果</td>
+<td>分别显示部分结果、查询失败和 0，失败不伪装成零供应</td>
+</tr>
+<tr>
+<td>T04</td>
+<td>隔河近店、沿干道远店、同品不同箱规、未授权 POI</td>
+<td>按第 04 节处理绕行。不同箱规、未授权门店不自动合量</td>
+</tr>
+<tr>
+<td>T05</td>
+<td>8 店变 7 店，再变 5 店</td>
+<td>账单与第 05 节一致，余分无误。原确认失效，低于门槛不可锁团</td>
+</tr>
+<tr>
+<td>T06</td>
+<td>八站样本、H 站延误、加返仓段</td>
+<td>正常 08:14 卸完。延误时拒绝原顺序，返仓单列里程和结束时刻</td>
+</tr>
+<tr>
+<td>T07</td>
+<td>调度漏站、超过载重、温区不兼容、货车权限缺失</td>
+<td>指明受影响站点或条件，支持拆团和改期，禁止正式发车</td>
+</tr>
+<tr>
+<td>T08</td>
+<td>两团争最后一批库存、重复确认、报价过期、锁货后取消</td>
+<td>不超卖、不重复记账，过期不可锁团，取消只释放一次</td>
+</tr>
+<tr>
+<td>T09</td>
+<td>连续跨越两级缩放、无 WebGL、无客流或等时圈数据</td>
+<td>选中项和草稿保留，列表可用，缺失图层给出真实原因，不新增排线请求</td>
+</tr>
+<tr>
+<td>T10</td>
+<td>其他店查看底价、司机查看未接单地址、老拼单回归</td>
+<td>无权访问时不返回敏感字段，旧 6 人拼单、单文件演示和商家端询单仍可用</td>
+</tr>
+</tbody></table></div>
+<h3>建议分三次交付</h3>
+<ol>
+<li><strong>验证店主是否愿意拼。</strong> 先交付门店切换、计数、虚构走廊、阶梯价与分账试算。用 8 店和退团案例做访谈。通过标准为店主能独立指出本店费用、节省来源和失去折扣的条件。</li>
+<li><strong>验证一车能否按时送。</strong> 接入受邀门店、供应商报价、物流服务、库存预留和签收。用授权历史记录回放 30 趟，记录与原方案相比的里程、用时和新增超时。模拟结果与真实签收分开统计。</li>
+<li><strong>验证复购与区域扩展。</strong> 先完成不少于 10 趟真实配送，建议累计至少 50 个门店订单。若可比单据覆盖率达到 80%、可比订单到店成本降幅中位数达到 8%、按时足量签收率达到 95%，且无超卖，再评估固定周班、更多商品及多车调度。</li>
+</ol>
+<h3>试点如何复盘</h3>
+<p>每次记录探测、报量、报价、确认、退出、锁团、发车与签收事件，关联团版本、门店匿名标识及失败原因。成团率按已截单有效团计算。按时足量率以已锁团且到期的门店订单为分母，缺货、迟到或无签收均不计成功。单采基线与实付金额齐全且基线为正时，按“单采到店价减实际到店价，再除以单采到店价”计算降幅。</p>
+<p>同时记录供应商每趟实际收入、货品成本、拣货、车辆、冷链和等待成本。若订单省钱依赖一次性补贴或供应商持续亏损，先调整档位、班次和服务半径，再决定扩区。</p>
+<p><strong>评审建议</strong>　先确定试点商圈和首批同规格商品，取得两家仓库的真实报价单、发车窗口和车辆条件，再决定走廊阈值。设计与开发可先按本文的 8 店算例完成可用性验证。</p>
+<footer>铺链通　产品评审稿 V1.0　本文档在本地运行，所有示例数据均为虚构，不创建订单。</footer></article></main>
+<script>
+const $=id=>document.getElementById(id),keys=[...document.querySelectorAll('[data-n]')],pts=[[135,167],[221,167],[280,117],[375,117],[445,150],[540,150],[617,116],[729,116]];
+let n=8;
+function render(){
+ keys.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.n===n)));
+ document.querySelectorAll('.node').forEach((g,i)=>g.classList.toggle('off',i>=n));
+ $('active').setAttribute('points',[[50,167],...pts.slice(0,n)].map(p=>p.join(',')).join(' '));
+ $('active').setAttribute('stroke',n<6?'#6b8480':'#00715c');
+ $('active').setAttribute('stroke-dasharray',n<6?'7 5':'none');
+ let q=n*3,unit=q>=24?7200:7800;
+ let fields=[q+' 箱','—','—','—'],msg='',info='';
+ const money=f=>(f/100).toFixed(2).replace(/\.00$/,'')+' 元';
+ if($('fee').value===''||!$('fee').validity.valid){msg='请填写 0 至 99,999 元，最多两位小数。'}
+ else if(n<6){msg='暂未成团。还差 1 家店、3 箱，无法锁价。';info='起订条件为至少 6 家店、18 箱。可等待下一家加入或改为单采。'}
+ else{
+ const fee=Math.round(+$('fee').value*100),r=fee%n,share=Math.floor(fee/n)+(r>3?1:0),cost=share+unit*3,sum=q*unit+fee,save=27600-cost;
+ fields=[q+' 箱',money(unit),money(cost),money(save)];
+ msg=(q>=24?'达到 24 箱优惠档。':'再加 '+(24-q)+' 箱，单价可从 78 元降至 72 元。')+(cost>24000?'本店超预算 '+money(cost-24000)+'，暂停锁团。':'本店在预算内，须全员确认后才能锁团。');
+ info='D 店货款 '+money(unit*3)+'，分摊运费 '+money(share)+'。全团合计 '+money(sum)+'，比单采'+(sum>n*27600?'多付 ':'少付 ')+money(Math.abs(n*27600-sum))+'。'+(r?'余下 '+r+' 分按 A 至 H 顺序逐店补 1 分。':'');
+ }
+ fields.forEach((v,i)=>$('m'+i).textContent=v);$('tip').textContent=msg;$('bill').textContent=info;
+}
+keys.forEach(b=>b.onclick=()=>{n=+b.dataset.n;render()});$('fee').oninput=render;$('reset').onclick=()=>{n=8;$('fee').value='120';render()};render();
+const nav=[...document.querySelectorAll('nav a')],sections=nav.map(a=>$(a.hash.slice(1)));
+function highlight(){let index=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<140)index=i});nav.forEach((a,i)=>a.classList.toggle('on',i===index));$('jump').selectedIndex=index}
+window.addEventListener('scroll',highlight,{passive:true});highlight();$('jump').onchange=e=>location.hash=e.target.value;
+</script></body></html>

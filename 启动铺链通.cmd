@@ -8,9 +8,10 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
-echo Open http://127.0.0.1:4190/ in your browser.
+set "PORT=4190"
+echo Opening http://127.0.0.1:4190/ automatically...
 echo Keep this window open. Press Ctrl+C to stop.
-node.exe server.mjs
+node.exe server.mjs --open
 if errorlevel 1 pause
 popd
 endlocal

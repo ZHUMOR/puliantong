@@ -1,17 +1,30 @@
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 import {mapContentType} from './pulian-public/amap-response.mjs';
 import {parseSiteCheck,checkSite} from './pulian-public/site-check.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { loadEnvFile } from 'node:process';
 
 // Serve only these public files on loopback. No request or payload logs.
 const envFile=fileURLToPath(new URL('.env',import.meta.url));
 if(existsSync(envFile))loadEnvFile(envFile);
+else {
+ // Reuse only the map settings of the existing local store-location project.
+ const previous=new URL('../shop-location-assistant/.env',import.meta.url);
+ if(existsSync(previous)){
+  const values=parseEnv(await readFile(previous,'utf8'));
+  for(const name of ['AMAP_JS_KEY','AMAP_SECURITY_CODE','AMAP_WEB_KEY']){
+   if(values[name]&&process.env[name]===undefined)process.env[name]=values[name]
+  }
+ }
+}
 const port=Number(process.env.PORT||4190);
 const {AMAP_JS_KEY:js,AMAP_SECURITY_CODE:secret,AMAP_WEB_KEY:web,DEEPSEEK_API_KEY:ai}=process.env;
-const assets={'/':'text/html','/index.html':'text/html','/app.js':'text/javascript','/prompts.js':'text/javascript','/style.css':'text/css','/hero.png':'image/png','/qianyu.txt':'text/plain'};
+const assets={'/':'text/html','/index.html':'text/html','/site-scene.js':'text/javascript','/app.js':'text/javascript','/prompts.js':'text/javascript','/style.css':'text/css','/hero-p1.jpg':'image/jpeg','/qianyu.txt':'text/plain'};
 const json=(res,code,v)=>{res.writeHead(code,{'Content-Type':'application/json;charset=utf-8'});res.end(JSON.stringify(v))};
 const fail=(res,code,error)=>json(res,code,{error});
 const coordinate=s=>{
@@ -158,5 +171,40 @@ async function handler(req,res){
  fail(res,404,'没有此页面')
 }
 const server=createServer((req,res)=>handler(req,res).catch(()=>{if(!res.headersSent)fail(res,502,'上游服务未返回有效数据，请检查网络、密钥权限或配额');else res.end()}));
-server.on('error',err=>{console.error(err.code==='EADDRINUSE'?'端口已被使用，请更改 PORT 后重试。':'本机服务未能启动。');process.exitCode=1});
-server.listen(port,'127.0.0.1',()=>console.log('铺链通  http://127.0.0.1:'+port));
+const home='http://127.0.0.1:'+port+'/';
+const autoOpen=process.platform==='win32'&&process.argv.includes('--open');
+function openHome(){
+ // Keep direct map access isolated from the user's regular browser and system proxy.
+ const local=process.env.LOCALAPPDATA;
+ const edge=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles,local]
+  .filter(Boolean).map(dir=>join(dir,'Microsoft','Edge','Application','msedge.exe')).find(existsSync);
+ const fallback=()=>{
+  const browser=spawn('rundll32.exe',['url.dll,FileProtocolHandler',home],{detached:true,stdio:'ignore'});
+  browser.once('error',()=>console.error('请手动打开 '+home));browser.unref()
+ };
+ if(!edge||!local)return fallback();
+ const browser=spawn(edge,['--user-data-dir='+join(local,'PulianTong','EdgeProfile'),'--no-first-run','--no-proxy-server','--app='+home],{detached:true,stdio:'ignore'});
+ browser.once('error',fallback);browser.unref()
+}
+// Node fetch rejects port 4190. Check the fixed loopback homepage with HTTP, without redirects.
+function isRunning(){
+ return new Promise(resolve=>{
+  get(home,{agent:false,signal:AbortSignal.timeout(3000)},res=>{
+   res.on('error',()=>resolve(false));
+   if(res.statusCode!==200||!res.headers['content-type']?.includes('text/html')){res.destroy();return resolve(false)}
+   let html='';res.setEncoding('utf8');
+   res.on('data',chunk=>{html+=chunk;if(html.length>131072){res.destroy();resolve(false)}});
+   res.on('end',()=>resolve(html.includes('<title>铺链通')&&html.includes('src="site-scene.js"')))
+  }).on('error',()=>resolve(false))
+ })
+}
+server.on('error',async err=>{
+ if(autoOpen&&err.code==='EADDRINUSE'&&await isRunning()){
+  console.log('铺链通已在运行，正在打开 '+home);openHome();return
+ }
+ console.error(err.code==='EADDRINUSE'?'端口已被占用，未能确认是铺链通。请检查 '+port+' 端口。':'本机服务未能启动。');process.exitCode=1
+});
+server.listen(port,'127.0.0.1',()=>{
+ console.log('铺链通  '+home);
+ if(autoOpen)openHome()
+});

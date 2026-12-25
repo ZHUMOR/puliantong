@@ -1,14 +1,39 @@
+# Secrets & environment
 .env
 .env.*
 !.env.example
 .dev.vars
 *.log
+
+# Dependencies, local DBs & build/deploy artifacts
 node_modules/
 .wrangler/
 dist/
-.openai/hosting.json
+.git.bak/
+**/.openai/hosting.json
+pulian-worker-setup/
+商家端/data/
+发布单文件/
+商家端/铺链通-商家端体验版.html
+
+# Local-only case study & archives
 历史归档/
-发布单文件/*本地版.html
 千舆-天河区域统计-*.json
 天河案例核验与补查.md
-pulian-worker-setup/
+
+# Unrelated media, images, screenshots & videos (keep runtime hero-p1.jpg)
+宣传与截图/
+industry-heroes/
+商家端/截图/
+hero.png
+multihero.jpg
+文档与资料/*.png
+文档与资料/*.jpg
+文档与资料/*.jpeg
+文档与资料/*.docx
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wav
+*.mp3

@@ -6,7 +6,7 @@ import worker from './dist/server/index.js';
 import {parseSiteCheck,summarizeSiteCheck} from './site-check.mjs';
 export function database(){
  const db=new DatabaseSync(':memory:');
- db.exec(readFileSync('drizzle/0000_trips.sql','utf8'));
+ db.exec(readFileSync(new URL('./drizzle/0000_trips.sql',import.meta.url),'utf8'));
  return {prepare(sql){
   const stmt=db.prepare(sql);let args=[];
   return {bind(...params){args=params;return this},first(){return stmt.get(...args)},all(){return {results:stmt.all(...args)}},run(){return {meta:stmt.run(...args)}}}
@@ -108,13 +108,13 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const env={DB:database(),AMAP_WEB_KEY:'t'.repeat(32)},origin='https://test.example';
  const home=await worker.fetch(new Request(origin),env);
  const html=await home.text();
- assert.match(html,/<img src="hero\.png"/);
+ assert.match(html,/<img src="hero-p1\.jpg"/);
  assert.doesNotMatch(html,/⌄/);
  assert.equal(html.match(/class="downIcon" aria-hidden="true"/g)?.length,4);
- const hero=await worker.fetch(new Request(origin+'/hero.png'),env);
+ const hero=await worker.fetch(new Request(origin+'/hero-p1.jpg'),env);
  assert.equal(hero.status,200);
- assert.equal(hero.headers.get('Content-Type'),'image/png');
- assert.deepEqual(Buffer.from(await hero.arrayBuffer()),readFileSync('public/hero.png'));
+ assert.equal(hero.headers.get('Content-Type'),'image/jpeg');
+ assert.deepEqual(Buffer.from(await hero.arrayBuffer()),readFileSync(new URL('./public/hero-p1.jpg',import.meta.url)));
  function actor(){
   let cookie='';
   return async(path,params,expected=200)=>{
@@ -163,7 +163,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  assert.equal((await mapRequest('locate','23.139700,113.324200')).status,400);
  assert.equal((await mapRequest('places','{"query":"广"}')).status,400);
  assert.equal(calls,2);
- console.log('Passed: PNG, aligned icon markup, place candidates, GPS conversion, invalid location and origin.');
+ console.log('Passed: JPEG hero, aligned icon markup, place candidates, GPS conversion, invalid location and origin.');
  await testSite(origin,env.AMAP_WEB_KEY);
  global.fetch=async s=>{
   const u=new URL(s);const val=v=>+v.split(',')[0];
@@ -175,7 +175,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  };
  // Compare the exact scheduler with independent enumeration, including
  // asymmetric road lengths, tight deadlines and faster but longer alternatives.
- const appSource=readFileSync('public/app.js','utf8');
+ const appSource=readFileSync(new URL('./public/app.js',import.meta.url),'utf8');
  assert.doesNotMatch(appSource+html,/\/api\/|localhost|127\.0\.0\.1|caseReport|天河案例/);
  for(const phrase of ['用高德路网复核候选片区','/maps/site-check','/maps/route','生成千舆选址诊断提示词','生成千舆阻隔与替代寻源提示词','【专项诊断 · ','登记刚查到的商家','清除专项提示词']){
   assert((appSource+html).includes(phrase),'公开版缺少 '+phrase)
@@ -187,6 +187,20 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  assert.match(appSource,/'水产档口'/);
  assert.match(appSource,/'海鲜餐厅'/);
  assert.match(appSource,/'海鲜冻品店'/);
+ const sceneSource=appSource.split('// BEGIN SCENE HELPERS')[1].split('// END SCENE HELPERS')[0];
+ const {columnHeight,sceneMode,sceneArc}=Function(sceneSource+'\nreturn {columnHeight,sceneMode,sceneArc}')();
+ assert.equal(sceneMode(null,true),'3D');assert.equal(sceneMode('2D',true),'2D');
+ assert.equal(sceneMode('3D',false),'2D');assert.equal(sceneMode('3D',true),'3D');
+ assert.equal(columnHeight(4,false),0);assert.equal(columnHeight(0,true),0);
+ const heights=[1,2,4,7,10,99,999].map(x=>columnHeight(x,true));
+ assert(heights.every((v,i)=>v>=24&&v<=140&&(!i||v>heights[i-1])));
+ assert.equal(columnHeight(999,true),columnHeight(1e7,true));
+ assert.match(sceneArc(21,33,80,91),/^M21 33Q.* 80 91$/);
+ assert.notEqual(sceneArc(21,33,80,91),sceneArc(21,33,81,95));
+ assert.doesNotMatch(html,/src="site-scene.js"/);
+ for(const id of ['network','cityMap','flatMap','sceneKey','decision','quickReview'])assert(html.includes('id="'+id+'"'));
+ assert(appSource.includes('function createSiteScene()'));
+ console.log('Passed: desktop scene bundle, 2D/3D preferences and fallback, log-scale columns, active state and arc destinations.');
  const siteHelpers=appSource.split('// BEGIN SITE HELPERS')[1].split('// END SITE HELPERS')[0];
  const {formatAreaName,monthlySupply,linkStyle}=Function(siteHelpers+'\nreturn {formatAreaName,monthlySupply,linkStyle}')();
  assert.equal(formatAreaName({addressComponent:{businessAreas:[{name:'天河北'}],township:'林和街道'}}),'天河北 · 林和一带');

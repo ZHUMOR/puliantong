@@ -89,6 +89,7 @@ const siteName=c=>c.shop?.name&&c.shop.name!==c.label?c.label+' · '+c.shop.name
 const areaMark=c=>'<span class="areaName" data-area="'+areaKey(c.p)+'">'+esc(areaText(c))+'</span>';
 const roadRow=c=>siteReview?.result?.rows.find(r=>r.label===c.label);
 function updateAreaLabels(){
+ scene.describe();
  for(const shop of shortlist)shop.area=areaText(shop);
  document.querySelectorAll('[data-area]').forEach(el=>el.textContent=online?regeoCache.get(el.dataset.area)||'':'');
  if(siteReview?.result&&$('siteRoad').querySelector('.roadOutcome'))$('siteRoad').querySelector('.roadOutcome').textContent=localConclusion(siteReview.result)
@@ -133,7 +134,7 @@ function scheduleAreas(){
 function renderWeights(){
  const visible=rows.filter(s=>(s.kind==='商家'||s.active)&&(!filterSite()||inSector(s)));
  const active=visible.filter(s=>s.active),list=$('weightList');
- $('weightTotal').textContent='已参与 '+active.length+' 家 / 共 '+active.reduce((n,s)=>n+s.freq,0)+' 次/周';
+ $('weightTotal').textContent=active.length+' 家供应商 · '+active.reduce((n,s)=>n+s.freq,0)+' 次/周';
  $('resetWeights').disabled=!weightChanges.size;
  const key=visible.map(s=>s.id+'-'+(s.version||0)).join(',');
  if(list.dataset.key!==key){
@@ -146,6 +147,7 @@ function renderWeights(){
   }).join('')||'<p class="hint">当前范围内没有商家或已勾选的个人供货点。</p>';
   list.scrollTop=scroll
  }
+ scene.weights();
  visible.forEach((s,i)=>{
   const row=list.children[i],input=row.querySelector('[type=number]');
   row.querySelector('[type=checkbox]').checked=s.active;
@@ -174,10 +176,16 @@ function changeWeight(control){
  const reason='「'+s.name+'」'+(toggle?s.active?'参与选址':'取消参与':'调至 '+value+' 次/周');
  selected=0;focusSupplier=null;table();render({from,reason})
 }
+let typingWeight;
 $('weightList').oninput=e=>{
- if(e.target.type==='number'&&e.target.value&&e.target.validity.valid)changeWeight(e.target)
+ clearTimeout(typingWeight);
+ const input=e.target;
+ if(input.type==='number'&&input.value&&input.validity.valid){
+  if(!scene.enabled())changeWeight(input);
+  else typingWeight=setTimeout(()=>{if(input.isConnected&&current==='site')changeWeight(input)},180)
+ }
 };
-$('weightList').onchange=e=>changeWeight(e.target);
+$('weightList').onchange=e=>{clearTimeout(typingWeight);changeWeight(e.target)};
 $('weightList').onclick=e=>{const b=e.target.closest('[data-step]');if(b)changeWeight(b)};
 $('resetWeights').onclick=()=>{
  for(const s of rows)if(weightChanges.has(s.id))Object.assign(s,weightChanges.get(s.id));
@@ -189,9 +197,11 @@ function showSiteInfo(change){
   siteShift=moveKm>=.08?{...change,to,moveKm,dir:bearing(change.from,to).replace(/侧$/,'')}:null
  }
  const shift=siteShift;
- $('siteInfo').textContent=shift?shift.reason+'后，首选片区 A 向'+shift.dir+'偏移 '+shift.moveKm.toFixed(2)+' 公里。':'比较 1,369 个网格中心。覆盖率按半径内的补货次数计算。';
+ $('siteInfo').textContent=shift?shift.reason+'后，首选片区 A 向'+shift.dir+'偏移 '+(shift.moveKm<1?Math.round(shift.moveKm*1000)+' 米':shift.moveKm.toFixed(2)+' 公里')+'。':'比较 1,369 个网格中心。覆盖率按半径内的补货次数计算。';
  $('siteInfo').classList.toggle('shiftNotice',!!shift);
+ if(change)scene.weightFeedback();
  $('shopCount').textContent=shortlist.length+' / 3 个备选铺位';
+ $('addShopSite').textContent='＋ 添加备选铺位'+(shortlist.length?'  ('+shortlist.length+'/3)':'');
  renderWeights()
 }
 
@@ -364,9 +374,11 @@ function draw(){
  if(online){drawLive(links,zones,pins);return}
  const w=$('plot').clientWidth,h=$('plot').clientHeight;
  if(!w||!h)return;
- workPins=pins;pinInfo();if(!pins.length){$('graph').innerHTML='';$('pinLayer').replaceChildren();geo=null;return}
+ const desk=scene.enabled();
+ workPins=pins;pinInfo();if(!pins.length&&desk){$('graph').innerHTML='';geo=null;scene.draw();return}
+ if(!pins.length){$('graph').innerHTML='';$('pinLayer').replaceChildren();geo=null;return}
  const {mid,a,b,c,d}=box(pins.map(t=>t.p)),x=dx(mid[1]);
- const scale=Math.min((w-86)/Math.max(.6,(b-a)*x),(h-82)/Math.max(.6,(d-c)*111.2));
+ const scale=Math.min((w-(desk?205:86))/Math.max(.6,(b-a)*x),(h-(desk?300:82))/Math.max(.6,(d-c)*111.2));
  const xy=p=>[w/2+(p[0]-mid[0])*x*scale,h/2-(p[1]-mid[1])*111.2*scale];
  geo=(u,v)=>[mid[0]+(u-w/2)/x/scale,mid[1]-(v-h/2)/111.2/scale];
  let html='<defs><pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M 0 36 V0 H36" stroke="var(--grid)" fill="none" stroke-width="1.2"/></pattern></defs><rect width="100%" height="100%" fill="url(#grid)"/>';
@@ -376,12 +388,12 @@ function draw(){
   const [u,v]=xy(dot);
   for(let i=1;i<4;i++){const l=len*i*scale;html+='<circle cx="'+u+'" cy="'+v+'" r="'+l+'" fill="#1a66cc" fill-opacity=".033" stroke="var(--grid)" stroke-dasharray="4 4"/>'}
  }
- for(const link of links){
+ for(const link of desk?[]:links){
   const [[x1,y1],[x2,y2]]=link.path.map(xy),style=routeStyle(link);
   html+='<path class="workLink" d="M'+x1+' '+y1+' L'+x2+' '+y2+'" stroke="'+(site?colors.orange:colors.blue)+'" stroke-width="'+style.width+'" stroke-dasharray="'+(style.dashed?'6 4':'none')+'" opacity="'+style.opacity+'"/>'
  }
- for(const z of zones){const [u,v]=xy(z.p);html+='<circle cx="'+u+'" cy="'+v+'" r="'+z.radius*scale+'" stroke="'+z.color+'" stroke-width="2" fill="'+z.color+'" fill-opacity="'+(z.on?.21:.08)+'"/>'}
- projectPoint=xy;layoutPins();
+ for(const z of desk?[]:zones){const [u,v]=xy(z.p);html+='<circle cx="'+u+'" cy="'+v+'" r="'+z.radius*scale+'" stroke="'+z.color+'" stroke-width="2" fill="'+z.color+'" fill-opacity="'+(z.on?.21:.08)+'"/>'}
+ projectPoint=xy;if(desk)scene.draw();else layoutPins();
  html+='<path d="M17 '+(h-20)+' v5 h'+len*scale+' v-5" stroke="var(--sub)" stroke-width="2" fill="none"/>'+label(17,h-25,len>=1?len+' km':Math.round(len*1000)+' m','var(--sub)',12,'start')+label(w-22,25,'N')+'<path d="M'+(w-22)+' 29 l-5 14 5-3 5 3Z" fill="var(--sub)"/>';
  $('graph').innerHTML=html
 }
@@ -577,7 +589,7 @@ function pinInfo(){
  const bar=$('pinInfo');bar.hidden=!s;
  if(!s)return;
  bar.innerHTML='<div><strong>'+esc(s.name)+'</strong><span>'+esc(s.mat||'未登记物料')+'　'+(site?(s.active?s.freq+' 次 / 周':'未参与选址'):(s.qty==null?'余量待确认':'登记数量 '+s.qty))+'</span></div><button class="mini" aria-label="收起供应商信息">收起</button>';
- bar.querySelector('button').onclick=()=>{focusSupplier=null;pinInfo();layoutPins()}
+ bar.querySelector('button').onclick=()=>{focusSupplier=null;pinInfo();if(scene.enabled())scene.draw();else layoutPins()}
 }
 function selectWorkPin(s){
  if(s.id){
@@ -593,6 +605,7 @@ function layoutPins(){
  frame=requestAnimationFrame(()=>{
   frame=0;
   if(current!=='find'&&current!=='site'||!projectPoint)return;
+  if(scene.enabled()){scene.project();return}
   const panel=$('pinLayer'),w=panel.clientWidth,h=panel.clientHeight;
   if(!w||!h)return;
   const info=[];
@@ -645,26 +658,68 @@ function drawLive(links,zones,pins){
  if(!amap)return;
  if(amapOverlays.length)amap.remove(amapOverlays);
  amapOverlays=[];workPins=pins;pinInfo();
- for(const link of links){
+ const desk=scene.enabled();
+ for(const link of desk?[]:links){
   const style=routeStyle(link);
   amapOverlays.push(new AMap.Polyline({path:link.path,strokeColor:site?colors.orange:colors.blue,strokeWeight:style.width,strokeOpacity:style.opacity,strokeStyle:style.dashed?'dashed':'solid',bubble:true}))
  }
- for(const z of zones)amapOverlays.push(new AMap.Circle({center:z.p,radius:z.radius*1000,strokeColor:z.color,strokeWeight:2,fillColor:z.color,fillOpacity:z.on?.18:.07,bubble:true}));
+ for(const z of desk?[]:zones)amapOverlays.push(new AMap.Circle({center:z.p,radius:z.radius*1000,strokeColor:z.color,strokeWeight:2,fillColor:z.color,fillOpacity:z.on?.18:.07,bubble:true}));
  if(amapOverlays.length)amap.add(amapOverlays);
- const key=String(site)+pins.map(s=>F(s.p)).join(';');
+ const key=String(site)+(desk?pins.filter(s=>s.id||s.shop):pins).map(s=>F(s.p)).join(';');
  if(key!==lastFit&&pins.length){
   lastFit=key;
   const {a,b,c,d,mid}=box(pins.map(s=>s.p));
-  const w=Math.max(120,$('plot').clientWidth-($('plot').clientWidth<490?98:156)),h=Math.max(120,$('plot').clientHeight-145);
+  const w=Math.max(120,$('plot').clientWidth-(desk?216:$('plot').clientWidth<490?98:156));
+  const h=Math.max(120,$('plot').clientHeight-(desk?242:145));
   const z=Math.log2(156543*Math.cos(mid[1]*Math.PI/180)/Math.max(1,(b-a)*dx(mid[1])*1000/w,(d-c)*111200/h));
+  // Use the same safe extent in both views (including top controls and the lower card).
   amap.setZoomAndCenter(Math.min(17,Math.max(3,Math.floor(z*10)/10)),mid,true)
  }
  projectPoint=p=>{if(!amap)return null;const q=amap.lngLatToContainer(new AMap.LngLat(...p));return q&&[q.x,q.y]};
- layoutPins()
+ if(desk)scene.draw();else layoutPins()
 }
 function setMapState(state){
  online=state;$('graph').hidden=state;$('live').hidden=!state;$('workZoom').hidden=!state;
+ if(!state)scene.mapReady(false);
  $('mapNote').textContent=noteText();$('mapRetry').hidden=state||!mapFailed;lastFit='';updateAreaLabels();scheduleAreas()
+}
+let loadGuard,disposeMap;
+function releaseWorkMap(){
+ clearTimeout(loadGuard);cancelAnimationFrame(frame);frame=0;
+ disposeMap?.();disposeMap=null;
+ const old=amap;amap=null;amapOverlays=[];projectPoint=null;
+ try{old?.destroy()}catch{}
+ $('live').replaceChildren();online=false
+}
+function recreateWorkMap(){releaseWorkMap();enableWorkMap()}
+function fallbackMap(instance){
+ if(!instance||amap!==instance)return;
+ const three=scene.native3D;
+ releaseWorkMap();
+ if(three){scene.block();setMapState(false);draw();queueMicrotask(enableWorkMap)}
+ else{mapFailed=true;setMapState(false);draw()}
+}
+function mountWorkMap(three){
+ const el=$('live');el.hidden=false;
+ const instance=amap=new AMap.Map('live',{
+  center:origin,viewMode:three?'3D':'2D',zoom:13,resizeEnable:true,zooms:[3,19],
+  features:['bg','road','building','point'],showIndoorMap:false,dragEnable:true,scrollWheel:true,touchZoom:true,
+  showBuildingBlock:three,wallColor:'#b2bfce',roofColor:'#fffaf2',skyColor:'#f3f6fa'
+ });
+ const click=e=>{focusSupplier=null;touchPoint([e.lnglat.getLng(),e.lnglat.getLat()])};
+ const complete=()=>{if(amap===instance){clearTimeout(loadGuard);scene.completed();layoutPins()}};
+ const lost=()=>setTimeout(()=>fallbackMap(instance),0);
+ const events=['mapmove','moveend','zoomchange','zoomend','resize','rotatechange','pitchchange','viewchange'];
+ disposeMap=()=>{
+  for(const event of events)instance.off(event,layoutPins);
+  instance.off('click',click);instance.off('complete',complete);
+  el.removeEventListener('webglcontextlost',lost,true)
+ };
+ instance.on('click',click);instance.on('complete',complete);
+ for(const event of events)instance.on(event,layoutPins);
+ el.addEventListener('webglcontextlost',lost,true);
+ loadGuard=setTimeout(()=>fallbackMap(instance),18000);
+ setMapState(true);instance.resize?.();scene.mapReady(three);draw()
 }
 async function enableWorkMap(){
  if(mapBusy||online||!['site','find'].includes(current))return;
@@ -673,20 +728,18 @@ async function enableWorkMap(){
  try{
   await loadMapAPI();
   if(!['site','find'].includes(current))return;
-  $('live').hidden=false;
-  if(!amap){
-   amap=new AMap.Map('live',{center:origin,viewMode:'2D',zoom:13,resizeEnable:true,zooms:[3,19],features:['bg','road','building','point'],showIndoorMap:false,dragEnable:true,scrollWheel:true,touchZoom:true});
-   amap.on('click',e=>{focusSupplier=null;touchPoint([e.lnglat.getLng(),e.lnglat.getLat()])});
-   for(const event of ['mapmove','moveend','zoomchange','zoomend','resize','complete'])amap.on(event,layoutPins)
+  if(!navigator.onLine)throw Error('离线');
+  if(scene.enabled()&&scene.supported()){
+   try{mountWorkMap(true);return}catch{releaseWorkMap();scene.block()}
   }
-  setMapState(true);amap.resize?.();draw()
+  mountWorkMap(false)
  }catch{
-  mapFailed=true;setMapState(false);draw()
- }finally{mapBusy=false;$('mapNote').textContent=noteText()}
+  releaseWorkMap();mapFailed=true;setMapState(false);draw()
+ }finally{mapBusy=false;$('mapNote').textContent=noteText();scene.status()}
 }
 function fullMap(enable){
  $('workMapPanel').classList.toggle('wideMap',enable);$('mapBtn').textContent=enable?'退出大图':'放大查看';
- $('mapBtn').setAttribute('aria-expanded',String(enable));
+ $('mapBtn').setAttribute('aria-expanded',String(enable));scene.expand(enable);
  requestAnimationFrame(()=>{lastFit='';amap?.resize?.();draw()})
 }
 $('mapBtn').onclick=()=>fullMap(!$('workMapPanel').classList.contains('wideMap'));
@@ -695,11 +748,11 @@ $('detail').addEventListener('click',e=>{
  if(!e.target.closest('[data-locate]'))return;
  const p=site?ranks[selected]?.p:points.find(s=>s.id===pick)?.p;if(!p)return;
  $('plot').scrollIntoView({block:'center',behavior:'smooth'});
- if(online)amap.setZoomAndCenter(Math.max(15,amap.getZoom()),p,true)
+ if(online)amap.setZoomAndCenter(Math.max(scene.enabled()?16.9:15,amap.getZoom()),p,true)
 });
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('workMapPanel').classList.contains('wideMap')&&!$('modal').open)fullMap(false)});
 addEventListener('online',()=>enableWorkMap());
-addEventListener('offline',()=>{mapFailed=true;setMapState(false);draw()});
+addEventListener('offline',()=>{releaseWorkMap();mapFailed=true;setMapState(false);draw()});
 
 // One shared, in-memory supply list across all views.
 let current='home';
@@ -707,12 +760,15 @@ const pages={home:'首页',discover:'附近供应商',find:'急需找料',site:'
 function openView(next){
  siteShift=null;
  current=Object.hasOwn(pages,next)?next:'home';
+ clearTimeout(typingWeight);scene.activate();
  if(current!=='site')scheduleAreas();
  for(const v of ['home','insight','pool','discover'])$(v).hidden=current!==v;
  $('work').hidden=!['site','find','registry'].includes(current);
  $('workGrid').hidden=current==='registry';
  $('registry').hidden=current!=='registry';
  $('storeCalc').hidden=current!=='site';
+ $('caseFromWork').hidden=!['site','find'].includes(current);
+ $('caseFromWork').textContent=current==='site'?'查看天河选址模拟':'查看步行绕行案例';
  document.querySelectorAll('.head [data-page]').forEach(b=>{
   const on=b.dataset.page===current;
   b.classList.toggle('active',on);
@@ -721,6 +777,7 @@ function openView(next){
  document.title='铺链通 · '+(current==='home'?'找料、选址与顺路拼单':pages[current]);
  focusSupplier=null;
  if($('workMapPanel').classList.contains('wideMap'))fullMap(false);
+ if(scene.enabled()&&online&&!scene.native3D&&scene.supported())releaseWorkMap();
  if(!$('work').hidden){lastFit='';switchMode(current==='site');if(current!=='registry'){amap?.resize?.();enableWorkMap()}}
  syncHome();
  if($('modal').open)$('modal').close();
@@ -1124,6 +1181,7 @@ $('rentFields').oninput=e=>{
  data[m[1]]=e.target.value;
  if(c&&!c.shop)data.at=areaKey(c.p);
  if(m[1]==='rent'&&c?.shop&&c.shop===ranks[selected]?.shop){
+  scene.describe();
   $('detailRent').textContent=data.rent!==''&&e.target.validity.valid?' · 月租 '+money(+data.rent):''
  }
  if(m[1]==='supply')data.manualSupply=true;
@@ -1224,10 +1282,10 @@ function zoomButtons(id,getMap,fit){
  };
  $(id+'Fit').onclick=fit
 }
-zoomButtons('work',()=>amap,()=>{lastFit='';draw()});
+zoomButtons('work',()=>amap,()=>{lastFit='';if(scene.enabled()){amap?.setRotation(0,true);scene.camera()}draw()});
 const market={center:first.slice(),label:defaultPlace,material:0,custom:'',started:false,picking:false,raw:[],list:[],selected:-1,overlay:[],pins:[],seq:0};
 let shopMap,searchAbort,marketLoading=false;
-window.addEventListener('load',()=>{if(current==='discover'||current==='pool')requestAnimationFrame(()=>window.scrollTo(0,0))});
+window.addEventListener('load',()=>{if(current==='discover'||current==='pool'||current==='site')requestAnimationFrame(()=>window.scrollTo(0,0))});
 const industry=()=>industries[+$('industry').value];
 $('industry').innerHTML=industries.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('');
 function drawMaterials(){
@@ -1916,6 +1974,226 @@ function populateShopExamples(sample){
 updateShopText();
 
 
+// Fixed case study from the user's shared Qianyu report. Aggregate data only.
+// Do not merge these totals with the user's shop reports, the POI list or inventory.
+const caseReport={
+  "area": "广州天河体育中心周边",
+  "center": "广州天河体育中心主点位",
+  "date": "2026-12-21",
+  "mode": "查询统计",
+  "rows": [
+    {
+      "radiusKm": 3,
+      "parts": 1544,
+      "packaging": 30,
+      "demand": null
+    },
+    {
+      "radiusKm": 5,
+      "parts": 2621,
+      "packaging": 75,
+      "demand": null
+    },
+    {
+      "radiusKm": 10,
+      "parts": 7984,
+      "packaging": 512,
+      "demand": null
+    }
+  ],
+  "method": "根据千舆第六轮汇总。3、5 公里沿用围栏统计，10 公里采用地点快照按直线距离筛选。按地点 ID 去重，半径为累计范围。硬件包括五金、机电与电子类线索。包材为食品及包装大类中的名称匹配子集。",
+  "limits": "10 公里围栏明细查询失败后改用快照。硬件按直线重算时，3、5 公里比围栏结果分别少 1、2 条。市场、档口及注册地可能重合。潜在采购点未查，库存和可售规格未经确认。仅作本地分析，公开发布前需核实授权。"
+};
+const caseMetrics={
+  "broad": [
+    245,
+    491,
+    2279
+  ],
+  "pickup": [
+    {
+      "id": "甲",
+      "line": 1118,
+      "road": 2037,
+      "mins": 27.2
+    },
+    {
+      "id": "乙",
+      "line": 1132,
+      "road": 1498,
+      "mins": 20
+    }
+  ],
+  "zones": [
+    {
+      "label": "林和",
+      "drive": [
+        95.8,
+        164.5
+      ],
+      "min": [
+        321,
+        479
+      ],
+      "cover": [
+        45.5,
+        29.4
+      ],
+      "far": 12.8
+    },
+    {
+      "label": "天平架",
+      "drive": [
+        114.5,
+        128.1
+      ],
+      "min": [
+        420,
+        474
+      ],
+      "cover": [
+        9.1,
+        41.2
+      ],
+      "far": 10.5
+    },
+    {
+      "label": "员村",
+      "drive": [
+        157,
+        291.6
+      ],
+      "min": [
+        448,
+        689
+      ],
+      "cover": [
+        0,
+        0
+      ],
+      "far": 12.9
+    }
+  ],
+  "stops": [
+    [
+      0.05,
+      3.8
+    ],
+    [
+      0.54,
+      12.7
+    ],
+    [
+      1.04,
+      10.1
+    ],
+    [
+      1.16,
+      12.9
+    ],
+    [
+      1.66,
+      11.8
+    ]
+  ]
+};
+const study={tab:'supply',km:2,walking:1,frequency:0,budget:12};
+const studyNames={supply:'第 1、6 轮 · 查询统计',pickup:'第 2 轮 · 步行路径规划',zones:'第 3 轮 · 提货频次模拟',stops:'第 4 轮 · 普通驾车模拟',audit:'第 5 轮 · 口径核对'};
+const countText=n=>n===null?'未取得':n.toLocaleString('zh-CN');
+const metric=(label,value,unit='',note='')=>'<div class="qMetric"><span>'+label+'</span><strong>'+value+(unit?'<em>'+unit+'</em>':'')+'</strong>'+(note?'<small>'+note+'</small>':'')+'</div>';
+const studyNote=(title,detail)=>'<div class="qNote"><b>'+title+'</b><p>'+detail+'</p></div>';
+const bars=(items,getValue,unit)=>{
+ const maximum=Math.max(...items.map(getValue),1);
+ return '<div class="qBars">'+items.map(r=>'<div class="qBarRow"><span>'+r.label+'</span><span class="qTrack"><i class="'+(r.best?'best':'')+'" style="width:'+100*getValue(r)/maximum+'%"></i></span><b>'+getValue(r).toFixed(1)+' '+unit+'</b></div>').join('')+'</div>'
+};
+const caseTable=(labels,items)=>'<div class="qTableWrap"><table><thead><tr>'+labels.map(k=>'<th>'+k+'</th>').join('')+'</tr></thead><tbody>'+items.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+function studyChoices(field,labels){
+ const control=$('caseControls');
+ labels.forEach((label,i)=>{
+  const button=document.createElement('button');button.className='mini';button.textContent=label;
+  button.setAttribute('aria-pressed',study[field]===i);
+  button.onclick=()=>{study[field]=i;renderStudy();$('caseControls').children[i].focus({preventScroll:true})};
+  control.append(button)
+ })
+}
+function regionStudy(){
+ const {rows}=caseReport,index=study.km,row=rows[index],broader=caseMetrics.broad[index];
+ studyChoices('km',rows.map(r=>r.radiusKm+' 公里'));
+ const more=index?row.packaging-rows[index-1].packaging:null;
+ return '<h3>'+row.radiusKm+' 公里内有 '+countText(row.packaging)+' 条包材线索</h3>'+
+ '<div class="qMetrics">'+metric('五金、机电与电子',countText(row.parts),'条','按高德地点 ID 去重')+
+ metric('包装与餐具相关',countText(row.packaging),'条','食品及包装大类的子集')+
+ metric('潜在采购点',countText(row.demand),'','未进行采购点查询')+'</div>'+
+ caseTable(['累计半径','硬件线索','食品及包装大类','其中包材'],rows.map((r,i)=>[r.radiusKm+' 公里',countText(r.parts),countText(caseMetrics.broad[i]),'<b>'+countText(r.packaging)+'</b>']))+
+ studyNote('怎样读这组数据',countText(broader)+' 条食品及包装线索中，名称与包材相关的有 '+row.packaging+' 条。'+(more===null?'这是最小的查询半径。':'比 '+rows[index-1].radiusKm+' 公里范围多 '+more+' 条记录。')+'三档均从同一中心累计，不能相加。地点记录不代表独立供应商、现货或采购订单。')+
+ '<p class="hint">3、5 公里沿用围栏统计。10 公里明细查询失败后改用地点快照和直线距离筛选，边界存在差异。详见“数据核验”。</p>'
+}
+function walkingStudy(){
+ studyChoices('walking',['按直线距离','按步行时间']);
+ const walk=study.walking,[a,b]=caseMetrics.pickup;
+ const data=[a,b].sort((x,y)=>walk?x.mins-y.mins:x.line-y.line);
+ return '<h3>直线近 '+(b.line-a.line)+' 米，步行却多花 '+(a.mins-b.mins).toFixed(1)+' 分钟</h3>'+
+ '<p>比较两个包材候选点。按'+(walk?'步行时间':'直线距离')+'排序，首选为候选'+data[0].id+'。</p>'+
+ caseTable(['包材候选点','直线距离','步行路程','去程用时'],data.map((v,i)=>['候选'+v.id,v.line+' 米',v.road+' 米','<b>'+v.mins.toFixed(1)+' 分钟</b>']))+
+ studyNote('赛场缺螺丝时，先排除来不及的路线','在已核对的螺丝和标准件样本中，最快步行去程约 50 分钟，超过 20 分钟时限。需求从 12 颗改成 25 颗不会改变路程，能否拆零和供足仍要询问。')+
+ '<p class="hint">分享会话记录了 13 次步行算路。步行时间仅含去程，未计卖家回复、备货、交接和返程。骑行时间未取得。候选点已匿名化。</p>'
+}
+function zoneStudy(){
+ const f=study.frequency;
+ studyChoices('frequency',['每周 1 次','每周 7 次']);
+ const zones=caseMetrics.zones.map(v=>({...v,km:v.drive[f]})).sort((x,y)=>x.km-y.km);
+ zones[0].best=true;
+ const [best,next]=zones;
+ return '<h3>按每周往返路程，'+best.label+'比'+next.label+'少走 '+(next.km-best.km).toFixed(1)+' 公里</h3>'+
+ '<p>假设有 6 个包材提货点，只改变第 4 个点的频次。当前该点每周提货 '+(f?7:1)+' 次，全部提货共 '+(f?17:11)+' 次。</p>'+
+ bars(zones,v=>v.km,'公里 / 周')+
+ caseTable(['考察片区','驾车时间 / 周','最远单程','2 公里内频次占比'],zones.map(v=>[v.label,v.min[f]+' 分钟',v.far.toFixed(1)+' 公里',v.cover[f].toFixed(1)+'%']))+
+ studyNote(f?'路网和直线会给出不同首选':'提货频次会改变首选片区',f?'路网口径下，天平架每周 128.1 公里，林和 164.5 公里。原表直线值却是林和 84.3、天平架 85.9 公里，林和仍短 1.6 公里。这里按表中数字纠正了原文的直线结论。':'基准情景下，林和每周驾车往返最短。若只关心最远供应点，天平架的最远单程更短。切换到每周 7 次可查看排名变化。')+
+ '<p class="hint">按普通驾车单程距离和用时乘 2 再按周频次加权。往返对称、合作关系与频次均为假设。租金、可租铺位和实际装卸条件尚未核验。</p>'
+}
+function stopStudy(){
+ $('caseControls').innerHTML='<label class="budgetLine">时间余量<select id="timeBudget" aria-label="模拟时间余量">'+[8,10,12,15,16,17,18,20].map(n=>'<option value="'+n+'" '+(study.budget===n?'selected':'')+'>'+n+' 分钟</option>').join('')+'</select></label>';
+ $('timeBudget').onchange=e=>{study.budget=+e.target.value;renderStudy();$('timeBudget').focus({preventScroll:true})};
+ const records=caseMetrics.stops.map(([offset,drive],i)=>({id:'C'+(i+1),offset,drive,extra:Math.round((drive+5)*10)/10}));
+ const eligible=records.filter(r=>r.extra<=study.budget);
+ return '<h3>5 个候选点中，'+eligible.length+' 个满足时间条件</h3>'+
+ '<p>按同一条模拟班车线路逐点试插，每次停靠按 5 分钟计算。'+(study.budget===12?'当前为千舆报告的 12 分钟余量。':'当前为本页调整后的试算，报告原始余量为 12 分钟。')+'</p>'+
+ caseTable(['候选点','距线路','增驶','含停靠共增','时间判断'],records.map(r=>[r.id,r.offset.toFixed(2)+' km',r.drive.toFixed(1)+' 分',r.extra.toFixed(1)+' 分','<span class="tag '+(r.extra<=study.budget?'good':'warm')+'">'+(r.extra<=study.budget?'余 '+(study.budget-r.extra).toFixed(1):'超 '+(r.extra-study.budget).toFixed(1))+' 分</span>']))+
+ studyNote('为什么距离近也可能接不了','C2 离原路线只有 0.54 公里，绕行和卸货合计要多花 17.7 分钟。按原设定，只有离路线最近的 C1 符合 12 分钟余量。该组未找到“更远却可拼”的实例。')+
+ '<p class="hint">每次只增加一个停靠点，结果不能累加。C1 与其余候选的插入路段不同。只比较普通驾车时间，未核实货车通行、容积、载重和报价。</p>'
+}
+function auditStudy(){
+ return '<h3>线索如何变成可用的供货点？</h3><p>广义两组按地点 ID 去重，共 7,984 + 2,279 − 5 = 10,258 条记录。这里的 5 是两组重合记录数，不能套用在包材子集上。</p>'+
+ '<div class="qMetrics">'+metric('同名不同地点 ID','68','组','需核实是否属于同一主体')+metric('共用位置','447','组','涉及 2,675 条地点记录')+metric('市场和档口可能混计','246','条','仅为命名疑点，不直接扣除')+'</div>'+
+ studyNote('边界口径','硬件组按围栏统计，3、5 公里分别有 1,544 和 2,621 条。按快照直线复算是 1,543 和 2,619 条。网页沿用第六轮交接表。10 公里围栏明细三次失败，使用快照替代。')+
+ studyNote('分析范围','第 2 轮使用步行，第 3、4 轮使用普通驾车。选址的高频情景中，直线仍以林和较短，路网则以天平架较短。拼单各点没有固定同一插入段。')+
+ studyNote('现场核验','优先确认规格、拆零、报价、起订量与留货时间，再核对实际提货入口及每周次数。签约或发车前另查客流、租金、装卸位置和货车限制。')+
+ '<p class="hint">平台会话由 AI 生成。本页核对了表内计算和口径，没有复跑千舆底库。未复制点位清单、原始坐标、私人电话或受控地图。</p>'
+}
+function renderStudy(){
+ $('caseMode').textContent=studyNames[study.tab];
+ $('caseMode').className='tag '+(['zones','stops'].includes(study.tab)?'warm':'good');
+ $('caseTabs').querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.study===study.tab));
+ $('caseControls').replaceChildren();
+ const views={supply:regionStudy,pickup:walkingStudy,zones:zoneStudy,stops:stopStudy,audit:auditStudy};
+ $('caseResult').innerHTML=views[study.tab]()
+}
+$('caseTabs').onclick=e=>{const target=e.target.closest('[data-study]');if(target){study.tab=target.dataset.study;renderStudy()}};
+$('caseSave').onclick=()=>{
+ const file=new Blob([JSON.stringify(caseReport,null,2)],{type:'application/json;charset=utf-8'});
+ const link=document.createElement('a');link.href=URL.createObjectURL(file);
+ link.download='千舆-天河区域统计-20261221.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),4000)
+};
+function openStudy(tab){
+ study.tab=tab;renderStudy();go('insight');
+ $('tianhe').scrollIntoView({block:'start'})
+}
+$('caseFromWork').onclick=()=>openStudy(current==='site'?'zones':'pickup');
+$('caseFromPool').onclick=()=>openStudy('stops');
+$('jumpToMySummary').onclick=()=>$('mySummary').scrollIntoView({block:'start'});
+renderStudy();
+
+
 // Qianyu reports contain aggregates. They never become inventory.
 function scopedTasks(){
  const address=$('address').value.trim()||'广州市天河体育中心';
@@ -2483,6 +2761,7 @@ function createHall(){
  setInterval(()=>{if(current==='pool'&&!modal.open&&!document.hidden)refresh(true)},30000);
  return {enter:()=>refresh(),leave:()=>{serial++;if(modal.open)modal.close()}}
 }
+const scene=createSiteScene();
 const tripHall=createHall();
 reset();openView(location.hash.slice(1));
 setInterval(()=>{if(current==='find'&&!$('modal').open&&!$('results').contains(document.activeElement)&&!$('routeStatus')?.textContent)render()},60000);

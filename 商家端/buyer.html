@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>铺链通 · 买方联调页</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/merchant.css">
+</head>
+<body>
+<div class="shell" style="max-width:640px">
+ <header class="top"><div class="brand"><b>铺链通</b><span>买方联调页</span></div></header>
+ <main class="stack">
+  <section id="live"></section>
+  <form id="seek" class="card">
+   <h1>急找物料</h1>
+   <label>品名和型号<input name="mat" maxlength="100" required value="M3×10 内六角螺丝"></label>
+   <div class="two"><label>数量<input name="qty" type="number" min="1" required value="12"></label><label>单位<input name="unit" maxlength="6" required value="颗"></label></div>
+   <div class="two"><label>多少分钟内要<input name="deadline" type="number" min="5" max="1440" required value="30"></label><label>怎么去<select name="mode"><option value="walking">步行</option><option value="bicycling" selected>骑行</option><option value="driving">开车</option></select></label></div>
+   <div class="two"><label>高德经度<input name="lng" inputmode="decimal" required value="113.3245"></label><label>高德纬度<input name="lat" inputmode="decimal" required value="23.1353"></label></div>
+   <p class="err" role="alert"></p><button class="primary" type="submit">找认证商家</button>
+  </form>
+  <section id="found" class="stack"></section>
+ </main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/buyer.js"></script>
+</body>
+</html>

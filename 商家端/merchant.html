@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>铺链通 · 商家工作台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/merchant.css">
+</head>
+<body>
+<div id="app" class="shell">
+ <header class="top">
+  <div class="brand"><b>铺链通</b><span id="shop">商家工作台</span></div>
+  <button id="pill" class="pill glass" hidden aria-haspopup="dialog"></button>
+ </header>
+ <p id="offline" class="banner" role="status" hidden>连接中断，正在重试。急单可能有延迟。</p>
+ <main id="main" tabindex="-1"></main>
+</div>
+<nav id="dock" class="dock glass" aria-label="主导航" hidden>
+ <i id="drop" aria-hidden="true"></i>
+ <button data-tab="orders">急单<em id="badge" hidden></em></button>
+ <button data-tab="stock">现货</button>
+ <button data-tab="shop">店铺</button>
+</nav>
+<dialog id="sheet" class="sheet" aria-labelledby="sheetTitle"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/merchant.js"></script>
+</body>
+</html>

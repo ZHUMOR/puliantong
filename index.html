@@ -13,12 +13,12 @@
 <main><div id="profileRibbon" hidden><div class="wrap flex between"><div class="flex"><strong id="profileLabel"></strong><span id="profileHint"></span></div><button id="changeShop" class="quiet" aria-haspopup="dialog"><span>切换行业</span><span class="downIcon" aria-hidden="true"></span></button></div></div>
 <section id="home">
 <div class="hero"><div class="wrap heroInner">
-<div class="visual"><img src="hero.png" width="1536" height="1024" fetchpriority="high" alt="橙色定位标记、包裹、轴承、螺丝和配送车"></div>
+<div class="visual"><img src="hero-p1.jpg" width="2496" height="1664" fetchpriority="high" alt="橙色定位标记下的街区店铺、仓库与拼单配送路线"></div>
 <div class="copy">
 <div class="heroTools"><button class="profileSwitch" id="homeShop" data-empty="true" aria-controls="shopDialog" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-6h14l2 6v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v8h14v-8M10 21v-5h4v5"/></svg><span id="homeShopName">选择行业</span><span class="shopHint">/ 店型 · 定制推荐</span><span class="downIcon" aria-hidden="true"></span></button>
 <button id="homeLocation" aria-haspopup="dialog" title="更换出发点" class="loc"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg><span id="locTitle">广州 · 天河体育中心附近</span><span class="downIcon" aria-hidden="true"></span></button></div>
-<h1>急需的物料，<br>就在<span>附近找。</span></h1>
-<p>告诉我缺什么、要多少、多久内要拿到。</p>
+<h1>开店前选铺，<br><span>开店后拼单。</span></h1>
+<p>先查周边货源，再沿街拼单补货、用进货数据优化选址。</p>
 <form id="intent" class="entry"><input id="sentence" aria-label="一句话找料" maxlength="180" placeholder="20 分钟内要 12 颗 M3×10 螺丝"><button class="primary"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>找货源</button></form>
 <div class="suggest"><span>试一试</span><button data-preset="0">M3 螺丝</button><button data-preset="1">608ZZ 轴承</button><button data-preset="2">500ml 杯</button></div>
 </div></div></div>
@@ -67,7 +67,7 @@
 <div class="flex between filterFoot" id="operatorInfo"><p class="hint" id="marketMethod"></p><button class="mini" id="refreshMarket">重新查询</button></div>
 </div>
 </section>
-<div class="wrap workspace" id="work" hidden><div class="intro flex between"><div class="title"><h1 id="heading">附近谁有这款物料？</h1><p class="muted" id="intro"></p></div><div class="flex"><span id="source" class="tag warm"></span><button id="reset" class="mini">恢复示例</button></div></div>
+<div class="wrap workspace" id="work" hidden><div class="intro flex between"><div class="title"><h1 id="heading">附近谁有这款物料？</h1><p class="muted" id="intro"></p></div><div class="flex"><span id="source" class="tag warm"></span><button id="caseFromWork" class="mini" hidden>查看天河案例</button><button id="reset" class="mini">恢复示例</button></div></div>
 <div class="layout" id="workGrid">
 <section class="panel" aria-label="决策条件和结果">
 <div id="find" class="pad stack">
@@ -78,13 +78,14 @@
 <div class="flex between"><span class="muted" id="loc"></span><button id="originBtn" class="mini">更改出发点</button></div>
 </div>
 <div id="site" class="pad stack" hidden>
-<div class="flex between"><h2>从常用供应商反推选址</h2><button id="uploadSites" class="mini">导入供应商位置</button></div>
+<div class="flex between"><h2>选址条件</h2><button id="uploadSites" class="mini">导入供应商位置</button></div>
 <div class="profileScope" id="scope" hidden><label class="check"><input type="checkbox" id="scopeOnly" checked><span id="scopeLabel">仅分析本行业货源</span></label><p class="hint" id="scopeInfo"></p></div>
 <label>优化目标<select id="goal"><option value="avg">减少每周往返距离</option><option value="max">缩短最远供应点的距离</option><option value="cover">提高半径内的补货占比</option></select></label>
 <label><span class="flex between">常用补货半径 <b id="radText"></b></span><input type="range" min="0.5" max="15" step="0.5" value="2" id="rad"></label>
 <details id="siteWeights" open>
-<summary>合作点与每周补货次数 <span id="weightTotal" aria-live="polite"></span></summary>
+<summary>每周补货次数 <span id="weightTotal" aria-live="polite"></span></summary>
 <div id="weightList"></div>
+<button id="moreWeights" class="sceneOnly" aria-expanded="false" aria-controls="weightList"></button>
 <div class="flex between weightActions"><button id="jump" class="mini">管理全部货源</button><button id="resetWeights" class="mini" disabled>重置本次频次变化</button></div>
 </details>
 <div class="hint" id="siteInfo" role="status"></div>
@@ -96,7 +97,27 @@
 </section>
 <section class="panel" id="workMapPanel" aria-label="位置与方案">
 <div class="flex between maphead"><div><h2 id="mapTitle">货源分布</h2><span class="muted" id="mapNote"></span></div><div class="flex"><button id="mapRetry" class="mini" hidden>重试地图</button><button id="mapBtn" aria-expanded="false" class="mini">放大查看</button></div></div>
-<div id="plot"><svg id="graph" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="供需点位相对位置与建议区域，北向上"></svg><div id="live" aria-label="高德地图，可缩放拖动" hidden></div><div id="pinLayer" role="group" aria-label="供货点与选址标记"></div><div class="zoomTools" id="workZoom" hidden role="group" aria-label="地图缩放"><button id="workPlus" title="放大地图" aria-label="放大地图">＋</button><button id="workMinus" title="缩小地图" aria-label="缩小地图">−</button><button id="workFit" title="查看全部点位" aria-label="查看全部点位"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div></div>
+<div id="plot"><svg id="graph" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="供需点位相对位置与建议区域，北向上"></svg><div id="live" aria-label="高德地图，可缩放拖动" hidden></div><div id="siteScene" class="sceneOnly">
+ <div id="network" role="group" aria-label="供应关系、供货点与选址标记"></div>
+ <div class="viewTools">
+  <div id="perspective" role="group" aria-label="地图视角"><button id="flatMap" aria-pressed="true">2D 平面</button><button id="cityMap" aria-pressed="false">3D 立体</button></div>
+  <button id="streetView" title="放大当前方案，查看附近道路与高德可用楼块"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M2 21h20M4 21V6l10-3v18m0-12 6 2v10M8 9v2m3-3v2m-3 4v2m3-3v2"/></svg><span>近看街区</span></button>
+ </div>
+ <div id="sceneStatus" role="status" hidden></div>
+ <button id="north" aria-label="恢复正北方向" title="恢复正北方向 · 按住右键拖动可调整倾角和方向"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 9 19 16 15 23 19Z" fill="#f45209"/><path d="M16 31 9 19 16 15 23 19Z" fill="#81868b"/></svg></button>
+ <button id="expandScene" title="放大查看" aria-label="放大查看" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+ <div id="sceneMessage" role="status" hidden></div>
+ <details id="sceneKey"><summary><i class="sampleBar"></i>补货频次 <svg viewBox="0 0 32 16" aria-hidden="true"><path d="M2 13Q15 -3 30 8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="2" cy="13" r="2.5"/><circle cx="29" cy="8" r="2.5"/></svg>供应关系示意</summary>
+ <div><b>蓝柱越高，周补货越频繁</b><span>灰点未参与 · 橙弧不是驾车路线</span><span><i></i>直线首选 <i></i>其他候选 <i></i>备选铺位</span><span>光圈仅示意考察范围，不是等时圈</span></div></details>
+ <div id="decision" hidden>
+  <button id="choiceDetail" title="查看当前方案详情"><strong></strong><small></small></button>
+  <div><small>每周直线往返</small><b id="weeklyKm"></b><span id="drivingKm"></span></div>
+  <div><small>最远供货点</small><b id="farthestKm"></b></div>
+  <div><small>补货覆盖率</small><b id="siteCoverage"></b></div>
+  <button id="quickReview"></button>
+ </div>
+</div>
+<div id="pinLayer" role="group" aria-label="供货点与选址标记"></div><div class="zoomTools" id="workZoom" hidden role="group" aria-label="地图缩放"><button id="workPlus" title="放大地图" aria-label="放大地图">＋</button><button id="workMinus" title="缩小地图" aria-label="缩小地图">−</button><button id="workFit" title="查看全部点位" aria-label="查看全部点位"><svg class="sceneOnly" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button></div></div>
 <div class="flex between" id="pinInfo" role="status" hidden></div>
 <div class="flex legend" id="legend"></div>
 <div class="pad" id="detail"></div><div class="pad rule hint" id="method"></div>
@@ -126,7 +147,7 @@
 <div id="tripList"></div>
 <dialog id="tripWindow" aria-labelledby="tripHeading"><header class="flex between"><h2 id="tripHeading"></h2><button id="closeTrip" aria-label="关闭拼单详情">关闭</button></header><div id="tripBody"></div></dialog>
 <details id="oldCalc" class="panel pad"><summary>配送成本与车辆容量试算</summary>
-<div class="flex between intro"><h2>单车试算</h2></div>
+<div class="flex between intro"><h2>单车试算</h2><button id="caseFromPool" class="mini">查看天河拼单模拟</button></div>
 <div class="layout"><section class="panel pad stack"><div class="flex between"><h2>原班车余量</h2><button class="mini" id="poolReset">恢复算例</button></div>
 <div id="poolAdvice" hidden class="box hint"></div><div class="cols" id="truckSettings"></div>
 <h2>选择要试插的门店</h2><div id="stops" class="stack"></div>
@@ -138,7 +159,23 @@
 <details><summary>计算方式与边界</summary><p>按列表顺序逐单加入，拒绝的订单不消耗车辆余量。增加时间等于行驶和停靠时间之和。每次加单后，请填入针对新路线重算的增量。没有实际司机及限行信息，此处不承诺到达。</p><p>平台单笔留存为货值乘佣金率，加配送费再减停靠补贴及其他支出。供货方和司机需另行确认毛利、停靠成本与配送责任。</p></details>
 </section></div></details></section>
 <section id="insight" class="wrap workspace" hidden>
-<div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>获取行业提示词，导入有权使用的区域统计。</p></div><div class="flex"><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆 ↗</a></div></div>
+<div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>查看天河案例，或导入本地统计。</p></div><div class="flex"><button id="jumpToMySummary">我的区域统计 ↓</button><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆 ↗</a></div></div>
+<section class="panel casePanel" id="tianhe" aria-labelledby="caseTitle">
+<div class="caseHead flex between"><div><div class="caseKicker">广州天河体育中心周边　·　2026-12-21</div><h2 id="caseTitle">天河采购与选址案例</h2></div>
+<button id="caseSave" class="mini" type="button"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>保存统计 JSON</button></div>
+<div id="caseTabs" role="group" aria-label="案例主题">
+<button data-study="supply" aria-pressed="true">区域统计</button>
+<button data-study="pickup" aria-pressed="false">步行找料</button>
+<button data-study="zones" aria-pressed="false">选址模拟</button>
+<button data-study="stops" aria-pressed="false">拼单模拟</button>
+<button data-study="audit" aria-pressed="false">数据核验</button>
+</div>
+<div class="caseBody">
+<div class="flex between caseTop"><span id="caseMode" class="tag good"></span><div class="flex" id="caseControls" role="group" aria-label="切换对比条件"></div></div>
+<div id="caseResult" aria-live="polite"></div>
+</div>
+<div class="caseFoot">来源为高德千舆《天河供货线索检索》分享会话的汇总结果。案例范围固定，不随当前店型和定位变化。公开发布前需核实授权。</div>
+</section>
 <div class="panel pad stack" id="mySummary"><div class="flex between"><h2>我的区域统计</h2><div class="flex"><button id="clearReport">移除摘要</button><button id="reportIn" class="primary">导入千舆摘要</button></div></div><div id="report"></div></div>
 <div class="panel pad bottom stack" id="taskCard" tabindex="-1"><div class="flex between"><h2>六轮查询提示词</h2><a class="btn" id="allTasks" href="qianyu.txt" download="铺链通-千舆提示词.txt">下载全部</a></div>
 <div class="cols"><label>本次任务<select id="task"></select></label><label>示范地点<input id="address" maxlength="96" value="广州市天河体育中心"></label></div>
@@ -159,5 +196,5 @@
 <p id="rememberNote" class="hint">选择会保存在此浏览器，之后可随时切换或清除。</p>
 </form></dialog>
 <dialog id="modal" aria-labelledby="dlgTitle"><div class="flex between"><h2 id="dlgTitle"></h2><button id="close">关闭</button></div><div id="dlg"></div></dialog><div id="notice" role="status"></div>
-<script src="prompts.js"></script><script src="app.js"></script>
+<script src="prompts.js"></script><script src="site-scene.js"></script><script src="app.js"></script>
 </body></html>
