@@ -2376,7 +2376,8 @@ function normalizeQianyu(raw){
 }
 function buildQianyuContext(){
  const center=origin||first, zones=ranks.slice(0,3).map(r=>r.label), shops=shortlist.map(s=>s.name);
- const stage=siteReview?.result?.reversed?'阶段 3，路网复核发生反转':(shops.length||rows.some(s=>s.active)?'阶段 2，已有供应商或备选铺位':'阶段 1，区域探索与选址初筛');
+ const hasActiveRows=Array.isArray(rows)&&rows.some(s=>s.active);
+ const stage=siteReview?.result?.reversed?'阶段 3，路网复核发生反转':(shops.length||hasActiveRows?'阶段 2，已有供应商或备选铺位':'阶段 1，区域探索与选址初筛');
  return {stage,shopProfile:profile?.label||'通用店型',centerName:originName||defaultPlace,center,zoneNames:[...zones,...shops],avgTicket:spatialPnlConfig?.avgTicket||null,grossMarginRate:spatialPnlConfig?.grossMarginRate??null,roadConclusion:siteReview?.result?localConclusion(siteReview.result):'尚未完成高德路网复核',terms:profileTerms()};
 }
 function buildSiteSelectionPrompt(){
