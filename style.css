@@ -1062,6 +1062,9 @@ body:has(.siteDesk) .bar{box-shadow:0 1px 10px #4530140a}
 .qianyuTideGrid article small{display:block;margin-top:3px}
 .tideBars{height:70px;display:flex;align-items:end;gap:4px;margin-top:10px;padding-bottom:1px}
 .tideBars i{display:block;flex:1;min-width:5px;border-radius:4px 4px 1px 1px;background:linear-gradient(#ff8b43,#c04400)}
+.qianyuGridSummary,.qianyuOrigins{display:grid;gap:3px;margin-top:10px;padding:12px;border:1px solid #dfe8e6;border-radius:12px;background:#f5fbf8}
+.qianyuGridSummary span,.qianyuOrigins span{font-weight:700;color:var(--green)}
+.qianyuGridSummary small,.qianyuOrigins small{color:var(--sub)}
 /* Tianhe case study – keeps area statistics separate from shop data. */
 .casePanel{scroll-margin-top:16px;margin-bottom:22px}
 .caseHead{padding:1.4rem 1.55rem 1rem;gap:1rem;background:linear-gradient(110deg,#ffefe1,#fff8f2 50%,#fff)}

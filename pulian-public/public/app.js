@@ -2398,6 +2398,46 @@ function qianyuZoneScore(c){
  if(![foot,comp,access].every(Number.isFinite))return null;
  return .45*(Number.isFinite(c?.km)?1/(1+c.km):0)+.35*foot/100+.2*(1-comp/100)+.1*access/100;
 }
+async function unzipXlsx(buffer){
+ const bytes=new Uint8Array(buffer),view=new DataView(buffer);let eocd=-1;
+ for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)if(view.getUint32(i,true)===0x06054b50){eocd=i;break}
+ if(eocd<0)throw Error('不是有效的 xlsx 文件');
+ const count=view.getUint16(eocd+10,true),offset=view.getUint32(eocd+16,true),entries=new Map();let p=offset;
+ for(let n=0;n<count&&p<bytes.length;n++){
+  if(view.getUint32(p,true)!==0x02014b50)break;
+  const method=view.getUint16(p+10,true),size=view.getUint32(p+24,true),compressed=view.getUint32(p+20,true),nameLen=view.getUint16(p+28,true),extraLen=view.getUint16(p+30,true),commentLen=view.getUint16(p+32,true),local=view.getUint32(p+42,true);
+  const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen));const lp=local,ln=view.getUint16(lp+26,true),le=view.getUint16(lp+28,true),start=lp+30+ln+le,raw=bytes.slice(start,start+compressed);
+  let data=raw;if(method===8){const stream=new DecompressionStream('deflate-raw');data=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(stream)).arrayBuffer())}else if(method!==0)throw Error('暂不支持此 xlsx 压缩方式');
+  entries.set(name,data);p+=46+nameLen+extraLen+commentLen
+ }
+ return entries
+}
+function xmlRows(bytes,shared=[]){
+ const xml=new TextDecoder().decode(bytes),doc=new DOMParser().parseFromString(xml,'application/xml'),out=[];
+ for(const row of doc.querySelectorAll('row')){
+  const values=[];for(const cell of row.querySelectorAll(':scope > c')){const ref=cell.getAttribute('r')||'';const col=[...ref].filter(ch=>/[A-Z]/.test(ch)).reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1;let value=cell.querySelector('v')?.textContent??cell.querySelector('is t')?.textContent??'';if(cell.getAttribute('t')==='s')value=shared[Number(value)]??value;values[col]=value}out.push(values)
+ }return out
+}
+async function parseQianyuXlsx(file){
+ const zip=await unzipXlsx(await file.arrayBuffer()),decode=n=>zip.has(n)?new TextDecoder().decode(zip.get(n)):'';
+ const shared=decode('xl/sharedStrings.xml')?[...new DOMParser().parseFromString(decode('xl/sharedStrings.xml'),'application/xml').querySelectorAll('si')].map(x=>[...x.querySelectorAll('t')].map(t=>t.textContent).join('')):[];
+ const workbook=new DOMParser().parseFromString(decode('xl/workbook.xml'),'application/xml'),rels=new DOMParser().parseFromString(decode('xl/_rels/workbook.xml.rels'),'application/xml'),relMap={};
+ for(const r of rels.querySelectorAll('Relationship'))relMap[r.getAttribute('Id')]=r.getAttribute('Target');
+ const sheets={};for(const s of workbook.querySelectorAll('sheet')){const target=relMap[s.getAttribute('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')||s.getAttribute('r:id')];if(target){const path=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\.?\//,'');sheets[s.getAttribute('name')]=xmlRows(zip.get(path),shared)}}
+ const result={sources:[file.name],summary:{radii:[],keyFindings:[]},poiGrid:null,profile:null,residentOrigins:null,arrival:null};
+ for(const [name,rows] of Object.entries(sheets)){
+  const header=rows.find(r=>r.some(v=>String(v||'').includes('网格中心经度')||String(v||'').includes('分类编码')||String(v||'').includes('总设备数')))||[];
+  const text=rows.flat().filter(Boolean).map(String).join(' ');
+  if(name.includes('网格')||header.some(v=>String(v||'').includes('网格中心经度'))){
+   const h=header.map(v=>String(v||'')),lng=h.findIndex(v=>v.includes('网格中心经度')),lat=h.findIndex(v=>v.includes('网格中心纬度'));
+   if(lng>=0&&lat>=0)result.poiGrid={gridSizeM:500,rows:rows.filter(r=>r!==header&&r[lng]&&r[lat]).map(r=>({lng:Number(r[lng]),lat:Number(r[lat]),counts:Object.fromEntries(h.map((v,i)=>{const m=v.match(/分类(\d{6}).*数量/);return m?[m[1],Number(r[i])]:null}).filter(Boolean)),keywords:Object.fromEntries(h.map((v,i)=>{const m=v.match(/关键词[“”\"']?(.+?)[”\"']?.*数量/);return m?[m[1],Number(r[i])]:null}).filter(Boolean))}))};
+  }else if(name.includes('分类')){
+   const h=header.map(v=>String(v||'')),code=h.findIndex(v=>v.includes('分类编码')),count=h.findIndex(v=>v.includes('数量'));if(code>=0&&count>=0)result.summary.radii.push({radiusKm:/5公里|5km/i.test(file.name)?5:3,categoryCounts:rows.filter(r=>r!==header&&r[code]).map(r=>({code:String(r[code]),name:String(r[code+1]||''),count:Number(r[count])||null}))});
+  }else if(name.includes('用户画像')||name.includes('常驻分析')||name.includes('偏好分析'))result.profile={quality:'verified',source:file.name,rawSheets:Object.keys(sheets)};
+  else if(name.includes('查询结果'))result.arrival={quality:'verified',source:file.name};
+ }
+ return result
+}
 function qianyuStageText(){
  const c=buildQianyuContext();
  return '已根据你当前阶段自动生成：'+c.stage+' · '+c.shopProfile+' 专属提示词';
@@ -2410,13 +2450,27 @@ function renderQianyuWorkbench(){
  $('qianyuStatus').textContent=qianyuStore?'已导入 '+(qianyuStore.meta?.area||qianyuStore.area||'千舆数据')+'，地图与账本可读取当前摘要。':'先复制专属提示词到千舆，再将 JSON 回流到这里。';
  $('siteQianyuStatus').textContent=qianyuStore?'已导入千舆摘要，可用于片区诊断和综合评分。':qianyuStageText();
  $('goal').querySelector('[value=qianyu]').disabled=!qianyuStore?.zoneScores?.length;
- const tide=qianyuStore?.tide?.zones||[];
- $('qianyuVisual').innerHTML=tide.length?'<div class="qianyuTideGrid">'+tide.slice(0,3).map(z=>'<article><b>'+esc(z.zoneId||'片区')+'</b><small>'+esc(z.type||'未知')+' · 峰值 '+esc(z.peakHour??'未取得')+'</small><div class="tideBars">'+(z.values||[]).slice(0,12).map(v=>'<i style="height:'+Math.max(8,Math.min(100,Number(v||0)*100))+'%" title="'+esc(String(v))+'"></i>').join('')+'</div></article>').join('')+'</div>':'<p class="hint">导入 v2 JSON 后，这里会显示片区潮汐和阶段性分析结果。</p>';
+ const tide=qianyuStore?.tide?.zones||[],grid=qianyuStore?.poiGrid?.rows||[],origins=qianyuStore?.residentOrigins?.residentTop||[];
+ const tideHtml=tide.length?'<div class="qianyuTideGrid">'+tide.slice(0,3).map(z=>'<article><b>'+esc(z.zoneId||'片区')+'</b><small>'+esc(z.type||'未知')+' · 峰值 '+esc(z.peakHour??'未取得')+'</small><div class="tideBars">'+(z.values||[]).slice(0,12).map(v=>'<i style="height:'+Math.max(8,Math.min(100,Number(v||0)*100))+'%" title="'+esc(String(v))+'"></i>').join('')+'</div></article>').join('')+'</div>':'';
+ const gridHtml=grid.length?'<div class="qianyuGridSummary"><b>真实 500m 网格</b><span>'+grid.length+' 个网格已解析</span><small>可用于竞品、供给和关键词热力图。当前数据只保存在浏览器。</small></div>':'';
+ const originHtml=origins.length?'<div class="qianyuOrigins"><b>常驻来源结构代理</b><span>'+origins.slice(0,5).map(x=>esc(x.name||x.label||'未命名')).join('、')+'</span><small>常驻/活跃来源结构代理，非实时 OD 流向</small></div>':'';
+ $('qianyuVisual').innerHTML=tideHtml+gridHtml+originHtml||'<p class="hint">导入 v2 JSON 或千舆 Excel 后，这里会显示片区潮汐、500m 网格和来源结构摘要。</p>';
+}
+function mergeQianyu(part){
+ const current=qianyuByShop.get(shopKey())||{meta:{sources:[]},summary:{radii:[],keyFindings:[]}};
+ const merged={...current,...part,meta:{...current.meta,...part.meta,sources:[...new Set([...(current.meta?.sources||[]),...(part.sources||[]),...(part.meta?.sources||[])])]}};
+ if(part.summary?.radii)merged.summary={...(current.summary||{}),...part.summary,radii:[...(current.summary?.radii||[]),...part.summary.radii]};
+ qianyuByShop.set(shopKey(),merged);return merged
+}
+async function importQianyuFiles(files){
+ for(const file of files){
+  if(/\.xlsx$/i.test(file.name)){const part=await parseQianyuXlsx(file);mergeQianyu(part)}
+  else {const data=normalizeQianyu(extractQianyuJson(await file.text()));mergeQianyu({meta:{schemaVersion:data.schemaVersion,area:data.area,importedAt:new Date().toISOString(),sources:['json']},...data})}
+ }
 }
 function openQianyuImport(){
- dialog('导入千舆 JSON 数据','<form class="stack" id="qianyuForm"><p class="hint">可粘贴千舆整段回复，系统会提取最后一个 JSON 代码块。数据只保存在当前页面。</p><label>读取 JSON 文件<input id="qianyuFile" type="file" accept=".json,.txt"></label><label>千舆回复或 JSON<textarea required rows="12" id="qianyuText" maxlength="120000"></textarea></label><p class="error" id="qianyuError"></p><button class="primary">导入并更新</button></form>');
- $('qianyuFile').onchange=async e=>{const f=e.target.files[0];if(f&&f.size<=120000)$('qianyuText').value=await f.text()};
- $('qianyuForm').onsubmit=e=>{e.preventDefault();try{const data=normalizeQianyu(extractQianyuJson($('qianyuText').value));qianyuByShop.set(shopKey(),{meta:{schemaVersion:data.schemaVersion,area:data.area,importedAt:new Date().toISOString(),sources:['json']},...data});renderQianyuWorkbench();$('modal').close();toast('千舆数据已导入，仅在本页使用')}catch(err){$('qianyuError').textContent=err.message}};
+ dialog('导入千舆数据包','<form class="stack" id="qianyuForm"><p class="hint">可粘贴千舆整段回复，也可一次选择多份 JSON 或 xlsx。文件只在浏览器内解析，不上传服务器。</p><label>选择数据文件<input id="qianyuFile" type="file" accept=".json,.txt,.xlsx" multiple></label><label>千舆回复或 JSON<textarea rows="10" id="qianyuText" maxlength="120000"></textarea></label><p class="error" id="qianyuError"></p><button class="primary">导入并更新</button></form>');
+ $('qianyuForm').onsubmit=async e=>{e.preventDefault();try{const files=[...$('qianyuFile').files];if($('qianyuText').value.trim())files.push(new File([$('qianyuText').value],'pasted.json',{type:'application/json'}));if(!files.length)throw Error('请先选择文件或粘贴 JSON');await importQianyuFiles(files);renderQianyuWorkbench();$('modal').close();toast('千舆数据包已导入，仅在本页使用')}catch(err){$('qianyuError').textContent=err.message}};
 }
 function copyQianyuPrompt(){navigator.clipboard?.writeText($('qianyuPrompt').value).then(()=>toast('已复制当前千舆专属提示词')).catch(()=>{ $('qianyuPrompt').select();toast('提示词已选中，请手动复制')})}
 $('qianyuCopy').onclick=copyQianyuPrompt;
