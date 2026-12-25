@@ -784,7 +784,7 @@ function openView(next){
  if($('shopDialog').open)$('shopDialog').close();
  window.scrollTo(0,0);
  if(current==='discover')enterMarket();else cancelMarketPick();
- if(current==='pool')tripHall.enter();else tripHall.leave();
+ if(current==='pool'){corridorWorkbench.enter();tripHall.enter()}else{corridorWorkbench.leave();tripHall.leave()}
  syncProfileRibbon();
 }
 function go(next){
@@ -1558,6 +1558,12 @@ function paintShops(fit){
  market.overlay=[center,...markers];shopMap.add(market.overlay);if(fit)fitShops();else arrangePins()
 }
 zoomButtons('industry',()=>shopMap,fitShops);
+async function localSupplyProbe(center,radiusKm,categories,signal){
+ const resp=await fetch('/api/supply/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({center,radiusKm,categories}),signal:signal||AbortSignal.timeout(18000)});
+ const data=await resp.json();
+ if(!resp.ok)throw Error(data.error||'本机高德探测暂不可用');
+ return data
+}
 
 // Public and file editions never depend on a loopback service or a visitor's API key.
 const guest={local:false,term:'',timer:0};
@@ -2761,7 +2767,1378 @@ function createHall(){
  setInterval(()=>{if(current==='pool'&&!modal.open&&!document.hidden)refresh(true)},30000);
  return {enter:()=>refresh(),leave:()=>{serial++;if(modal.open)modal.close()}}
 }
+// BEGIN CORRIDOR ENGINE
+function corridorEngine(){
+ const CATEGORY_NAMES={fresh:'生鲜批仓',cold:'冻品冷链仓',pack:'包材耗材商',factory:'源头工厂'};
+ function metres(a,b){
+  const dxm=111320*Math.cos((a[1]+b[1])*Math.PI/360);
+  return Math.hypot((a[0]-b[0])*dxm,(a[1]-b[1])*111200)
+ }
+ function fenText(fen){
+  const sign=fen<0?'-':'';
+  const v=(Math.abs(fen)/100).toFixed(2).replace(/\.00$/,'');
+  return sign+'¥'+v
+ }
+ function clockMin(mins){
+  const m=((Math.round(mins)%1440)+1440)%1440;
+  return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+ }
+ function probeSupply({center,radiusKm,categories,records,demandQty,failedCategories=[],sku}){
+  const wanted=new Set(categories||[]);
+  const failed=[...new Set(failedCategories)].filter(c=>wanted.has(c));
+  const succeeded=[...wanted].filter(c=>!failed.includes(c));
+  if(!succeeded.length){
+   return {
+    status:'failed',radiusKm,succeeded,failed,
+    leads:[],deliverable:[],quotable:[],outOfRadius:[],
+    distinctEnterprises:0,quotablePending:false,
+    message:'暂时无法查询，请稍后重试（不将失败结果伪装为零供应）。'
+   }
+  }
+  const limitM=radiusKm*1000;
+  const dedup=new Map();
+  const outMap=new Map();
+  for(const raw of records||[]){
+   const cats=(raw.categories||[]).filter(c=>succeeded.includes(c));
+   if(!cats.length)continue;
+   const exactM=Number.isFinite(raw.exactM)?raw.exactM:metres(center,raw.p);
+   const key=raw.poiId||raw.id||('n:'+String(raw.name||'').trim().toLowerCase()+'|'+String(raw.address||'').trim());
+   const inRange=exactM<=limitM;
+   const bucket=inRange?dedup:outMap;
+   const prev=bucket.get(key);
+   if(prev){
+    for(const c of cats)if(!prev.categories.includes(c))prev.categories.push(c);
+    prev.exactM=Math.min(prev.exactM,exactM);
+    prev.metres=Math.round(prev.exactM);
+    prev.verifiedDelivery=prev.verifiedDelivery||!!raw.verifiedDelivery;
+    prev.fenceCovers=prev.fenceCovers||!!raw.fenceCovers;
+    prev.waveValid=prev.waveValid||!!raw.waveValid;
+    prev.roadReachable=prev.roadReachable||!!raw.roadReachable;
+    if(raw.skus)prev.skus=[...new Set([...(prev.skus||[]),...raw.skus])];
+    if(Number.isFinite(raw.stock))prev.stock=Math.max(prev.stock||0,raw.stock);
+    prev.quoteValid=prev.quoteValid||!!raw.quoteValid;
+   }else{
+    bucket.set(key,{
+     ...raw,key,exactM,metres:Math.round(exactM),categories:[...cats],
+     skus:raw.skus?raw.skus.slice():[]
+    })
+   }
+  }
+  const leads=[...dedup.values()].sort((a,b)=>a.exactM-b.exactM);
+  const isDeliverable=x=>!!(x.verifiedDelivery&&x.fenceCovers&&x.waveValid&&x.roadReachable);
+  const deliverable=leads.filter(isDeliverable);
+  const needQty=Number(demandQty);
+  const quotablePending=!(Number.isFinite(needQty)&&needQty>0);
+  const quotable=quotablePending?[]:deliverable.filter(x=>{
+   const skuOk=!sku||!x.skus.length||x.skus.includes(sku);
+   return skuOk&&x.quoteValid&&(x.stock||0)>=needQty
+  });
+  const outOfRadius=[...outMap.values()].filter(isDeliverable).sort((a,b)=>a.exactM-b.exactM);
+  const enterprises=new Set(deliverable.map(x=>x.enterprise||x.name));
+  const status=failed.length?'partial':leads.length?'ok':'empty';
+  const failedText=failed.map(c=>CATEGORY_NAMES[c]||c).join('、');
+  const message=status==='partial'
+   ?('已检出至少 '+leads.length+' 个地点，'+failedText+'待重试。')
+   :status==='empty'
+   ?(radiusKm+' 公里内已成功查询，当前条件下检出 0 个匹配地点。')
+   :(radiusKm+' 公里内检出 '+leads.length+' 个地点，'+deliverable.length+' 个确认可送，'+(quotablePending?'填写数量后核价':quotable.length+' 个可报本单')+(enterprises.size&&enterprises.size<deliverable.length?'（涉及 '+enterprises.size+' 家企业）':'')+'。');
+  return {
+   status,radiusKm,succeeded,failed,leads,deliverable,quotable,outOfRadius,
+   distinctEnterprises:enterprises.size,quotablePending,message
+  }
+ }
+ function evaluateDetour(candidate,rules={}){
+  const maxKm=rules.maxDetourKm??3;
+  const maxMin=rules.maxDetourMin??12;
+  if(!candidate.authorized){
+   return {decision:'rejected',label:'未授权线索',reason:'仅为地图线索，未主动提交或授权参团，不计入锁价量。'}
+  }
+  if(rules.sku&&candidate.sku&&candidate.sku!==rules.sku){
+   return {decision:'rejected',label:'商品不同',reason:'采购商品不同，不能合并计入同一阶梯。'}
+  }
+  if(rules.packSpec&&candidate.packSpec&&candidate.packSpec!==rules.packSpec){
+   return {decision:'rejected',label:'箱规不兼容',reason:'同品不同箱规（'+candidate.packSpec+' ≠ '+rules.packSpec+'），须分团或逐店同意替代。'}
+  }
+  if(rules.tempZone&&candidate.tempZone&&candidate.tempZone!==rules.tempZone){
+   return {decision:'rejected',label:'温区冲突',reason:'温区要求不兼容，单车单温区不可混装。'}
+  }
+  if(candidate.prohibited){
+   return {decision:'rejected',label:'禁送或限行',reason:candidate.prohibitedReason||'位于供应商禁送区或货车限行路段。'}
+  }
+  const extraMin=Math.round((candidate.detourDriveMin||0)+(candidate.unloadMin||0)+(candidate.waitMin||0));
+  if((candidate.detourKm||0)>maxKm||extraMin>maxMin||candidate.causesLate){
+   return {
+    decision:'waitlist',label:'候补，等待下一班',
+    reason:'绕行增加 '+(candidate.detourKm||0).toFixed(1)+' 公里、'+extraMin+' 分钟'+(candidate.causesLate?'，且会导致后续门店超时':'，超过顺路阈值（≤'+maxKm+' km / ≤'+maxMin+' 分钟）')+'。'
+   }
+  }
+  return {
+   decision:'joinable',label:'同路可加入',
+   reason:'沿干道增加 '+(candidate.detourKm||0).toFixed(1)+' 公里、'+extraMin+' 分钟，全团仍可准时卸完。'
+  }
+ }
+ function calcBill(corridor,quote){
+  const active=(corridor.members||[]).filter(m=>m.active&&m.authorized!==false&&Number(m.qty)>0);
+  const storeCount=active.length;
+  const totalQty=active.reduce((s,m)=>s+Math.round(Number(m.qty)),0);
+  const minStores=quote.minStores||1,minQty=quote.minQty||1;
+  const reachedMin=storeCount>=minStores&&totalQty>=minQty;
+  const tiers=[...(quote.tiers||[])].sort((a,b)=>a.minQty-b.minQty);
+  let activeTier=tiers[0]||{minQty:0,unitFen:0};
+  for(const t of tiers)if(totalQty>=t.minQty)activeTier=t;
+  const nextTier=tiers.find(t=>t.minQty>totalQty)||null;
+  const unitFen=activeTier.unitFen;
+  const feeFen=Math.max(0,Math.round(quote.truckFeeFen||0));
+  const splitMode=corridor.splitMode==='qty'?'qty':'equal';
+  const denom=splitMode==='qty'?Math.max(1,totalQty):Math.max(1,storeCount);
+  const prelim=active.map(m=>{
+   const qty=Math.round(Number(m.qty));
+   const weight=splitMode==='qty'?qty:1;
+   const numVal=feeFen*weight;
+   return {m,qty,floor:Math.floor(numVal/denom),rem:numVal%denom}
+  });
+  const remainderFen=feeFen-prelim.reduce((s,x)=>s+x.floor,0);
+  const rankForRem=[...prelim].sort((a,b)=>b.rem-a.rem||String(a.m.id).localeCompare(String(b.m.id)));
+  const bonusIds=new Set(rankForRem.slice(0,remainderFen).map(x=>x.m.id));
+  const rows=prelim.map(({m,qty,floor})=>{
+   const freightFen=reachedMin?(floor+(bonusIds.has(m.id)?1:0)):0;
+   const extraFen=Math.max(0,Math.round(m.extraFeeFen||0));
+   const goodsFen=qty*unitFen;
+   const totalFen=goodsFen+freightFen+extraFen;
+   const perBoxFen=qty>0?Math.round(totalFen/qty):0;
+   const hasBaseline=m.baselineFen!==null&&m.baselineFen!==undefined&&Number.isFinite(m.baselineFen);
+   const baselineFen=hasBaseline?Math.round(m.baselineFen):null;
+   const savingFen=hasBaseline?baselineFen-totalFen:null;
+   const savingPct=hasBaseline&&baselineFen>0?((savingFen/baselineFen)*100):null;
+   const capFen=m.capFen!==null&&m.capFen!==undefined&&Number.isFinite(m.capFen)?Math.round(m.capFen):null;
+   const overCap=reachedMin&&capFen!==null&&totalFen>capFen;
+   const moreExpensive=reachedMin&&hasBaseline&&totalFen>baselineFen;
+   return {
+    id:m.id,name:m.name,mine:!!m.mine,qty,unitFen,goodsFen,freightFen,extraFen,totalFen,perBoxFen,
+    baselineFen,savingFen,savingPct,capFen,overCap,moreExpensive,
+    gotBonusCent:reachedMin&&bonusIds.has(m.id)
+   }
+  });
+  const goodsTotalFen=rows.reduce((s,r)=>s+r.goodsFen,0);
+  const freightSumFen=rows.reduce((s,r)=>s+r.freightFen,0);
+  const extraSumFen=rows.reduce((s,r)=>s+r.extraFen,0);
+  const groupTotalFen=goodsTotalFen+freightSumFen+extraSumFen;
+  const comparable=rows.filter(r=>r.baselineFen!==null);
+  const soloComparableFen=comparable.reduce((s,r)=>s+r.baselineFen,0);
+  const groupComparableFen=comparable.reduce((s,r)=>s+r.totalFen,0);
+  const groupSavingFen=comparable.length?soloComparableFen-groupComparableFen:null;
+  const groupSavingPct=comparable.length&&soloComparableFen>0?(groupSavingFen/soloComparableFen*100):null;
+  const mine=rows.find(r=>r.mine)||rows[0]||null;
+  const anyOverCap=rows.some(r=>r.overCap);
+  const anyMoreExpensive=rows.some(r=>r.moreExpensive);
+  return {
+   reachedMin,storeCount,totalQty,minStores,minQty,
+   needStores:Math.max(0,minStores-storeCount),needQty:Math.max(0,minQty-totalQty),
+   unitFen,activeTier,nextTier,splitMode,feeFen,remainderFen,
+   freightBalanced:!reachedMin||freightSumFen===feeFen,
+   goodsTotalFen,freightSumFen,extraSumFen,groupTotalFen,
+   groupSavingFen,groupSavingPct,
+   rows,mine,anyOverCap,anyMoreExpensive
+  }
+ }
+ function replaySchedule(stops,options={}){
+  const departMin=options.departMin??420;
+  const defaultUnload=options.unloadMin??4;
+  const active=(stops||[]).filter(s=>s.active);
+  let cursor=departMin,driveKm=0,driveMin=0,waitMin=0,unloadTotal=0;
+  let minSlack=Infinity,tightestId=null;
+  const timeline=[];
+  let extraApplied=false;
+  for(let i=0;i<active.length;i++){
+   const st=active[i];
+   let legKm=st.legKm||0,legMin=st.legMin||0;
+   if(extraApplied&&options.delayMin){
+    legMin+=options.delayMin;
+    extraApplied=false
+   }
+   if(options.delayAfterId&&st.id===options.delayAfterId)extraApplied=true;
+   const arrive=cursor+legMin;
+   const startUnload=Math.max(arrive,st.winStart??arrive);
+   const wait=Math.max(0,startUnload-arrive);
+   const unload=st.unloadMin??defaultUnload;
+   const finish=startUnload+unload;
+   const slack=Number.isFinite(st.winEnd)?st.winEnd-finish:Infinity;
+   const late=Number.isFinite(st.winEnd)&&finish>st.winEnd;
+   driveKm+=legKm;driveMin+=legMin;waitMin+=wait;unloadTotal+=unload;
+   if(slack<minSlack){minSlack=slack;tightestId=st.id}
+   timeline.push({
+    id:st.id,name:st.name,mine:!!st.mine,qty:st.qty,
+    legKm,legMin,winStart:st.winStart,winEnd:st.winEnd,
+    arrive,wait,unload,finish,slack,late
+   });
+   cursor=finish
+  }
+  const deliveryFinishMin=cursor;
+  const deliveryElapsedMin=deliveryFinishMin-departMin;
+  const includeReturn=!!options.includeReturn&&active.length>0;
+  const returnLeg=includeReturn?(options.returnLeg||{km:6.8,min:19}):null;
+  const returnFinishMin=returnLeg?deliveryFinishMin+returnLeg.min:deliveryFinishMin;
+  const roundTripKm=+(driveKm+(returnLeg?returnLeg.km:0)).toFixed(1);
+  const roundTripMin=returnFinishMin-departMin;
+  const issues=[];
+  const lateStops=timeline.filter(t=>t.late);
+  if(lateStops.length)issues.push({code:'LATE_WINDOW',text:lateStops.map(s=>s.id+' 店预计 '+clockMin(s.finish)+' 卸完，超过关窗 '+clockMin(s.winEnd)+'（晚 '+Math.abs(s.slack)+' 分钟）').join('；')});
+  if(options.maxTransitMin&&deliveryElapsedMin>options.maxTransitMin){
+   issues.push({code:'MAX_TRANSIT',text:'在途时长 '+deliveryElapsedMin+' 分钟，超出温区最长在途限制 '+options.maxTransitMin+' 分钟。'})
+  }
+  const truck=options.truckSpec;
+  const totalBoxes=active.reduce((s,x)=>s+(x.qty||0),0);
+  const totalKg=+(totalBoxes*(options.boxKg||12.6)).toFixed(1);
+  const totalM3=+(totalBoxes*(options.boxM3||0.018)).toFixed(3);
+  if(truck){
+   if(truck.payloadKg&&totalKg>truck.payloadKg)issues.push({code:'OVERWEIGHT',text:'整车货重 '+totalKg+' kg 超过车型核定载重 '+truck.payloadKg+' kg，建议拆团或换车。'});
+   if(truck.volumeM3&&totalM3>truck.volumeM3)issues.push({code:'OVERVOLUME',text:'整车体积 '+totalM3+' m³ 超过可用容积 '+truck.volumeM3+' m³，建议拆团。'});
+   if(options.tempZone&&truck.tempZone&&options.tempZone!==truck.tempZone)issues.push({code:'TEMP_MISMATCH',text:'商品温区（'+options.tempZone+'）与车辆温区（'+truck.tempZone+'）不兼容。'});
+   if(options.missedStops)issues.push({code:'MISSED_STOP',text:'排线结果存在漏站或分车，当前方案禁止锁定。'});
+  }
+  const truckVerified=!!truck?.truckVerified;
+  return {
+   ok:issues.length===0,
+   liveDispatchAllowed:issues.length===0&&truckVerified,
+   truckVerified,
+   departMin,deliveryFinishMin,deliveryElapsedMin,
+   driveKm:+driveKm.toFixed(1),driveMin,waitMin,unloadTotal,
+   minSlack:Number.isFinite(minSlack)?minSlack:null,tightestId,
+   includeReturn,returnLeg,returnFinishMin,roundTripKm,roundTripMin,
+   totalKg,totalM3,timeline,issues
+  }
+ }
+ function calcStreetScore(checks){
+  const weights=[['unload',35,'卸货可达'],['access',25,'通行阻隔'],['signage',20,'招牌可见性'],['walk',20,'步行入口便利']];
+  const factor={pass:1,limited:0.5,blocked:0};
+  let verified=0,sum=0;
+  const details=[];
+  for(const [key,max,title] of weights){
+   const item=checks?.[key]||{state:'pending'};
+   const ok=Object.hasOwn(factor,item.state);
+   const pts=ok?max*factor[item.state]:null;
+   if(ok){verified++;sum+=pts}
+   details.push({key,title,max,state:item.state||'pending',pts,evidence:item.evidence||'待现场补充',date:item.date||'—',hours:item.hours||'全天'})
+  }
+  const veto=checks?.unload?.state==='blocked'||checks?.access?.state==='blocked';
+  const complete=verified===weights.length;
+  return {
+   complete,verified,total:weights.length,
+   score:complete?sum:null,
+   veto,
+   headline:veto?'本车型不可送（硬性阻隔，分数不能抵消）':complete?(sum+' / 100 分'):('待核验 '+verified+'/'+weights.length),
+   details
+  }
+ }
+ function createLedger(initialStock={}){
+  const stock=new Map(Object.entries(initialStock).map(([k,v])=>[k,Number(v)]));
+  const holds=new Map();
+  const seenKeys=new Map();
+  function available(warehouseId,excludeCorridorId=''){
+   const total=stock.get(warehouseId)||0;
+   let held=0;
+   for(const [cid,rec] of holds.entries()){
+    if(cid!==excludeCorridorId&&rec.warehouseId===warehouseId)held+=rec.qty
+   }
+   return Math.max(0,total-held)
+  }
+  function reserve({warehouseId,corridorId,version,qty,idempotencyKey,expiresAt,now=Date.now()}){
+   if(idempotencyKey&&seenKeys.has(idempotencyKey))return seenKeys.get(idempotencyKey);
+   let result;
+   if(expiresAt&&now>=expiresAt){
+    result={ok:false,code:'QUOTE_EXPIRED',message:'报价已过期，无法锁团，请重新询价。',available:available(warehouseId)}
+   }else{
+    const free=available(warehouseId,corridorId);
+    if(qty>free){
+     result={ok:false,code:'OUT_OF_STOCK',message:'仓库可用库存不足（仅余 '+free+' 箱，本团需 '+qty+' 箱），已防超卖并退回待报价。',available:free}
+    }else{
+     holds.set(corridorId,{warehouseId,qty,version,expiresAt,at:now});
+     result={ok:true,code:'RESERVED',message:'已原子预留 '+qty+' 箱（版本 v'+version+'），仓库剩余 '+available(warehouseId)+' 箱。',available:available(warehouseId)}
+    }
+   }
+   if(idempotencyKey)seenKeys.set(idempotencyKey,result);
+   return result
+  }
+  function release({corridorId,idempotencyKey}){
+   if(idempotencyKey&&seenKeys.has(idempotencyKey))return seenKeys.get(idempotencyKey);
+   const prev=holds.get(corridorId);
+   let result;
+   if(!prev){
+    result={ok:true,released:0,message:'该团无未释放预留（幂等保护，未重复回补库存）。'}
+   }else{
+    holds.delete(corridorId);
+    result={ok:true,released:prev.qty,warehouseId:prev.warehouseId,available:available(prev.warehouseId),message:'已释放 '+prev.qty+' 箱预留库存，仓库当前可用 '+available(prev.warehouseId)+' 箱。'}
+   }
+   if(idempotencyKey)seenKeys.set(idempotencyKey,result);
+   return result
+  }
+  return {available,reserve,release,holds:()=>[...holds.entries()],setStock:(w,q)=>stock.set(w,q)}
+ }
+ function zoomTier(zoom,prev='district'){
+  if(prev==='city')return zoom>=12.3?(zoom>=16.3?'street':'district'):'city';
+  if(prev==='street')return zoom<15.7?(zoom<11.7?'city':'district'):'street';
+  if(zoom<11.7)return 'city';
+  if(zoom>=16.3)return 'street';
+  return 'district'
+ }
+ return {CATEGORY_NAMES,metres,fenText,clockMin,probeSupply,evaluateDetour,calcBill,replaySchedule,calcStreetScore,createLedger,zoomTier}
+}
+// END CORRIDOR ENGINE
+
+function createCorridorWorkbench(){
+ const ce=corridorEngine();
+ const stageDefs=[
+  ['recruiting','招募中'],['quoting','待报价'],['confirming','待全员确认'],
+  ['locked','已锁团'],['delivering','配送中'],['completed','已完成']
+ ];
+ const skuToCategories={
+  milk:['cold','factory','fresh'],
+  cup:['pack','factory'],
+  fresh:['fresh','cold'],
+  frozen:['cold','factory']
+ };
+ const skuLabels={
+  milk:'冷藏牛奶 · 1L×12盒/箱',
+  cup:'标准杯具 · 500ml×1000个/箱',
+  fresh:'生鲜果蔬 · 批仓直配',
+  frozen:'冻品冷链 · -18°C 配送'
+ };
+ // Curated baseline supply records around Tianhe (used offline/demo and merged with live AMap POI 2.0 on local server)
+ const verifiedDepots=[
+  {id:'wh-th-cold',poiId:'WH_TH_COLD',name:'天河冷链批仓 A',enterprise:'粤鲜冷链配送',p:[113.2988,23.1422],address:'天河区燕岭路 120 号冷库 B 区',categories:['cold','fresh'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['milk','fresh','frozen'],stock:30,quoteValid:true,basis:'已核验冷藏出货口 · 覆盖天河商圈 · 07:00 早班车'},
+  {id:'wh-zj-milk',poiId:'WH_ZJ_MILK',name:'珠江乳品直发仓 B',enterprise:'珠江乳业供应链',p:[113.3465,23.1245],address:'天河区员村西街 28 号乳品中转仓',categories:['cold','factory'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['milk'],stock:48,quoteValid:true,basis:'厂方直发冷链车 · 06:50 发车 · 支持 1L×12盒标准箱'},
+  {id:'wh-sp-cold',poiId:'WH_SP_COLD',name:'华南乳饮冷配仓 C',enterprise:'粤鲜冷链配送',p:[113.3145,23.1538],address:'天河区林和东路 210 号冷配站',categories:['cold'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['milk','frozen'],stock:26,quoteValid:true,basis:'同企业第二仓 · 冷藏双温区 · 覆盖 5km 商圈'},
+  {id:'wh-th-pack1',poiId:'WH_PACK_1',name:'云杉餐饮包材中心仓',enterprise:'云杉包材',p:[113.3422,23.1388],address:'天河区石牌东路 66 号仓储园',categories:['pack'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['cup'],stock:120,quoteValid:true,basis:'500ml PET 杯与杯盖现货 · 午班厢货直配'},
+  {id:'wh-th-pack2',poiId:'WH_PACK_2',name:'合盛杯具包装厂直发点',enterprise:'合盛包装',p:[113.3062,23.1492],address:'天河区沙河顶包装物流园 3 栋',categories:['pack','factory'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['cup'],stock:80,quoteValid:true,basis:'源头厂直配 · 最低 12 箱起送 · 围栏覆盖天河'},
+  {id:'wh-fresh-1',poiId:'WH_FRESH_1',name:'天平架生鲜农批集散仓',enterprise:'天平农配',p:[113.3198,23.1585],address:'天河区兴华路生鲜配送中心',categories:['fresh'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['fresh'],stock:60,quoteValid:true,basis:'凌晨农批直采 · 06:30 班车可达天河体育西'},
+  {id:'wh-fresh-2',poiId:'WH_FRESH_2',name:'天河东生鲜净菜配送仓',enterprise:'东盛生鲜',p:[113.3512,23.1342],address:'天河区岗顶龙口西冷配点',categories:['fresh','cold'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['fresh','milk'],stock:14,quoteValid:false,basis:'已核验可配送 · 本单乳品报价已到期待续约'},
+  {id:'wh-cold-4',poiId:'WH_COLD_4',name:'体育东冻品冷库站',enterprise:'海星冷链',p:[113.3328,23.1332],address:'天河区体育东横街冷库 1 号',categories:['cold'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['frozen'],stock:40,quoteValid:true,basis:'-18°C 冻品专车 · 仅接冻品不含鲜奶'},
+  {id:'wh-fresh-3',poiId:'WH_FRESH_3',name:'猎德果蔬快配中心',enterprise:'穗农快配',p:[113.3364,23.1205],address:'天河区猎德大道物流配货区',categories:['fresh'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['fresh'],stock:55,quoteValid:true,basis:'覆盖珠江新城至体育西 · 班次有效'},
+  {id:'wh-fact-2',poiId:'WH_FACT_2',name:'粤东乳品中转前置仓',enterprise:'粤东乳品',p:[113.3392,23.1495],address:'天河区五山路食品中转仓',categories:['factory','cold'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['milk'],stock:12,quoteValid:false,basis:'已核验可送 · 当前可供量 12 箱低于整团起订'},
+  {id:'wh-out-1',poiId:'WH_OUT_1',name:'黄埔港冷链总仓（圈外）',enterprise:'港湾冷链',p:[113.4185,23.1120],address:'黄埔区港前路冷链物流园 8 栋',categories:['cold','factory'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['milk','frozen'],stock:200,quoteValid:true,basis:'距门店超 5km，但服务围栏覆盖天河全区（圈外补充）'},
+  {id:'wh-out-2',poiId:'WH_OUT_2',name:'白云食品包材大仓（圈外）',enterprise:'白云包材',p:[113.2680,23.2140],address:'白云区太和物流港 B6 仓',categories:['pack','factory'],verifiedDelivery:true,fenceCovers:true,waveValid:true,roadReachable:true,skus:['cup'],stock:300,quoteValid:true,basis:'距门店超 5km，次日班车覆盖天河（圈外补充）'}
+ ];
+ function buildSyntheticLeads(center){
+  // Deterministic nearby POI leads around the reference center to demonstrate 3/5/10/15km exact boundaries & dedup
+  const ringSpecs=[
+   ['冷链批发行',0.8,35,'cold'],['鲜奶经销档口',1.2,80,'cold'],['咖啡包材商行',1.5,140,'pack'],
+   ['生鲜配送站',1.9,205,'fresh'],['食品加工中转点',2.1,260,'factory'],['冷冻水产批发',2.4,315,'cold'],
+   ['一次性杯具档口',2.7,55,'pack'],['农副产品批零',2.9,115,'fresh'],['乳品经销商',3.2,175,'cold'],
+   ['餐饮耗材批仓',3.5,230,'pack'],['生鲜蔬果集散',3.8,295,'fresh'],['冻品商贸部',4.1,20,'cold'],
+   ['包装制品经销',4.3,95,'pack'],['食品厂办事处',4.5,165,'factory'],['鲜奶冷库点',4.7,245,'cold'],
+   ['综合生鲜批零',4.9,330,'fresh'],['边界测试仓(4999m)',4.999,15,'cold'],['边界测试仓(5000m)',5.0,60,'cold'],
+   ['边界外测试点(5001m)',5.001,105,'cold'],['芳村冷链分拨',6.4,210,'cold'],['海珠包材市场',7.1,160,'pack'],
+   ['白云生鲜农批',8.6,340,'fresh'],['番禺食品加工厂',11.8,185,'factory'],['黄埔冻品冷库',13.4,95,'cold']
+  ];
+  const base=[];
+  for(let i=0;i<ringSpecs.length;i++){
+   const [title,kmDist,deg,cat]=ringSpecs[i];
+   const rad=deg*Math.PI/180;
+   const dLat=(kmDist*Math.sin(rad))/111.2;
+   const dLng=(kmDist*Math.cos(rad))/(111.32*Math.cos(center[1]*Math.PI/180));
+   base.push({
+    id:'lead-'+i,poiId:'POI_LEAD_'+i,name:'天河'+title,p:[+(center[0]+dLng).toFixed(6),+(center[1]+dLat).toFixed(6)],
+    exactM:Math.round(kmDist*1000),address:'地图经营线索 · 距收货口约 '+Math.round(kmDist*1000)+' 米',
+    categories:i%5===0?[cat,'fresh']:[cat],
+    verifiedDelivery:false,fenceCovers:false,waveValid:false,roadReachable:false,
+    basis:'地图公开线索（仅有门头或电话，出货能力与围栏待补证）',source:'演示底库线索'
+   })
+  }
+  return base
+ }
+ function makeInitialCorridors(){
+  return [
+   {
+    id:'C01',code:'#C01',tone:'#00715c',
+    name:'天河早班冷链走廊 · 冷藏牛奶',
+    sku:'milk',skuName:'冷藏纯牛奶（1L × 12盒/箱）',packSpec:'1L×12盒/箱',tempZone:'冷藏 2–6°C',
+    boxKg:12.6,boxM3:0.018,maxTransitMin:120,
+    cutoffText:'明早 06:30 截单 · 07:00 批仓发车',
+    depot:{id:'DEPOT',name:'天河冷链批仓 A',p:[113.301,23.140],xy:[50,167]},
+    splitMode:'equal',
+    status:'recruiting',version:1,
+    confirmations:{},
+    overCapAccepted:false,
+    moreExpensiveAccepted:false,
+    versionReason:'',
+    activeQuoteId:'Q1',
+    quotes:[
+     {
+      id:'Q1',warehouseId:'wh-th-cold',supplier:'天河冷链批仓 A',truckLabel:'4.2m 冷藏厢车 · 单温区',
+      minStores:6,minQty:18,stock:30,truckFeeFen:12000,includesStopFee:true,includesColdFee:true,taxIncluded:true,
+      validUntil:Date.now()+4*3600000,departMin:420,
+      tiers:[{minQty:18,unitFen:7800},{minQty:24,unitFen:7200}],
+      truckSpec:{payloadKg:1200,volumeM3:4.2,tempZone:'冷藏 2–6°C',truckVerified:false},
+      returnLeg:{km:6.8,min:19}
+     },
+     {
+      id:'Q2',warehouseId:'wh-zj-milk',supplier:'珠江乳品直发仓 B',truckLabel:'依维柯冷链车 · 厂方直发',
+      minStores:5,minQty:15,stock:48,truckFeeFen:14500,includesStopFee:true,includesColdFee:true,taxIncluded:true,
+      validUntil:Date.now()+5*3600000,departMin:410,
+      tiers:[{minQty:15,unitFen:7900},{minQty:20,unitFen:7400}],
+      truckSpec:{payloadKg:1500,volumeM3:5.2,tempZone:'冷藏 2–6°C',truckVerified:false},
+      returnLeg:{km:7.4,min:21}
+     }
+    ],
+    members:[
+     {id:'A',name:'A 店 · 燕塘晨咖',qty:3,active:true,authorized:true,mine:false,p:[113.310,23.141],xy:[135,167],legKm:3.2,legMin:10,winStart:430,winEnd:450,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0},
+     {id:'B',name:'B 店 · 林和西角',qty:3,active:true,authorized:true,mine:false,p:[113.318,23.140],xy:[221,167],legKm:1.1,legMin:4,winStart:435,winEnd:455,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0},
+     {id:'C',name:'C 店 · 体育中心北',qty:3,active:true,authorized:true,mine:false,p:[113.323,23.136],xy:[280,117],legKm:0.9,legMin:3,winStart:450,winEnd:465,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0},
+     {id:'D',name:'D 店 · 体育西咖啡馆',qty:3,active:true,authorized:true,mine:true,p:[113.328,23.135],xy:[375,117],legKm:1.2,legMin:5,winStart:450,winEnd:475,unloadMin:4,baselineFen:27600,capFen:24000,extraFeeFen:0},
+     {id:'E',name:'E 店 · 石牌西手冲',qty:3,active:true,authorized:true,mine:false,p:[113.334,23.133],xy:[445,150],legKm:0.8,legMin:3,winStart:465,winEnd:480,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0},
+     {id:'F',name:'F 店 · 石牌桥白领咖',qty:3,active:true,authorized:true,mine:false,p:[113.340,23.132],xy:[540,150],legKm:1.4,legMin:5,winStart:470,winEnd:495,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0},
+     {id:'G',name:'G 店 · 岗顶烘焙咖',qty:3,active:true,authorized:true,mine:false,p:[113.347,23.134],xy:[617,116],legKm:0.7,legMin:3,winStart:480,winEnd:495,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0},
+     {id:'H',name:'H 店 · 华师南门咖啡',qty:3,active:true,authorized:true,mine:false,p:[113.354,23.135],xy:[729,116],legKm:1.1,legMin:4,winStart:480,winEnd:500,unloadMin:4,baselineFen:27600,capFen:26500,extraFeeFen:0}
+    ],
+    candidates:[
+     {id:'X',name:'甲店（隔河候补 X）',lineKm:0.4,detourKm:4.8,detourDriveMin:14,unloadMin:4,waitMin:0,authorized:true,sku:'milk',packSpec:'1L×12盒/箱',tempZone:'冷藏 2–6°C',causesLate:true,p:[113.328,23.149],xy:[380,29]},
+     {id:'Y',name:'乙店（沿干道测试店）',lineKm:1.2,detourKm:1.6,detourDriveMin:3,unloadMin:4,waitMin:0,authorized:true,sku:'milk',packSpec:'1L×12盒/箱',tempZone:'冷藏 2–6°C',causesLate:false,p:[113.337,23.131]},
+     {id:'M',name:'丙店（同品不同箱规）',lineKm:0.7,detourKm:1.1,detourDriveMin:3,unloadMin:4,waitMin:0,authorized:true,sku:'milk',packSpec:'1L×6盒/箱',tempZone:'冷藏 2–6°C',causesLate:false},
+     {id:'U',name:'丁店（未授权地图 POI）',lineKm:0.5,detourKm:0.9,detourDriveMin:2,unloadMin:4,waitMin:0,authorized:false,sku:'milk',packSpec:'1L×12盒/箱',tempZone:'冷藏 2–6°C',causesLate:false}
+    ],
+    receipt:null
+   },
+   {
+    id:'C02',code:'#C02',tone:'#c04400',
+    name:'石牌桥午班包材走廊 · 500ml 标准杯具',
+    sku:'cup',skuName:'500ml PET 冷饮杯 + 平盖（1000套/箱）',packSpec:'500ml×1000套/箱',tempZone:'常温防压',
+    boxKg:9.5,boxM3:0.095,maxTransitMin:180,
+    cutoffText:'今日 13:30 截单 · 14:00 批仓发车',
+    depot:{id:'DEPOT',name:'云杉餐饮包材中心仓',p:[113.342,23.139],xy:[50,167]},
+    splitMode:'equal',
+    status:'recruiting',version:1,
+    confirmations:{},
+    overCapAccepted:false,
+    moreExpensiveAccepted:false,
+    versionReason:'',
+    activeQuoteId:'Q3',
+    quotes:[
+     {
+      id:'Q3',warehouseId:'wh-th-pack1',supplier:'云杉餐饮包材中心仓',truckLabel:'中面厢货 · 常温防压',
+      minStores:4,minQty:12,stock:120,truckFeeFen:8000,includesStopFee:true,includesColdFee:false,taxIncluded:true,
+      validUntil:Date.now()+6*3600000,departMin:840,
+      tiers:[{minQty:12,unitFen:11800},{minQty:18,unitFen:10800}],
+      truckSpec:{payloadKg:1000,volumeM3:4.5,tempZone:'常温防压',truckVerified:false},
+      returnLeg:{km:5.2,min:15}
+     },
+     {
+      id:'Q4',warehouseId:'wh-th-pack2',supplier:'合盛杯具包装厂直发点',truckLabel:'金杯厢货 · 源头厂直配',
+      minStores:4,minQty:12,stock:80,truckFeeFen:9600,includesStopFee:true,includesColdFee:false,taxIncluded:true,
+      validUntil:Date.now()+6*3600000,departMin:840,
+      tiers:[{minQty:12,unitFen:11400},{minQty:20,unitFen:10500}],
+      truckSpec:{payloadKg:1100,volumeM3:4.8,tempZone:'常温防压',truckVerified:false},
+      returnLeg:{km:6.1,min:18}
+     }
+    ],
+    members:[
+     {id:'A',name:'A 店 · 岗顶茶饮',qty:3,active:true,authorized:true,mine:false,p:[113.347,23.134],xy:[135,167],legKm:1.8,legMin:6,winStart:845,winEnd:875,unloadMin:4,baselineFen:40500,capFen:39000,extraFeeFen:0},
+     {id:'B',name:'B 店 · 石牌东鲜茶',qty:3,active:true,authorized:true,mine:false,p:[113.340,23.133],xy:[221,167],legKm:1.0,legMin:4,winStart:850,winEnd:885,unloadMin:4,baselineFen:40500,capFen:39000,extraFeeFen:0},
+     {id:'C',name:'C 店 · 体育东茶室',qty:3,active:true,authorized:true,mine:false,p:[113.333,23.134],xy:[280,117],legKm:1.1,legMin:4,winStart:860,winEnd:895,unloadMin:4,baselineFen:40500,capFen:39000,extraFeeFen:0},
+     {id:'D',name:'D 店 · 体育西咖啡馆',qty:3,active:true,authorized:true,mine:true,p:[113.328,23.135],xy:[375,117],legKm:0.9,legMin:4,winStart:865,winEnd:905,unloadMin:4,baselineFen:40500,capFen:38000,extraFeeFen:0},
+     {id:'E',name:'E 店 · 天河南饮品',qty:3,active:true,authorized:true,mine:false,p:[113.324,23.131],xy:[445,150],legKm:0.8,legMin:3,winStart:875,winEnd:915,unloadMin:4,baselineFen:40500,capFen:39000,extraFeeFen:0},
+     {id:'F',name:'F 店 · 珠江新城咖啡吧',qty:3,active:true,authorized:true,mine:false,p:[113.321,23.122],xy:[540,150],legKm:1.5,legMin:6,winStart:885,winEnd:930,unloadMin:4,baselineFen:40500,capFen:39000,extraFeeFen:0}
+    ],
+    candidates:[
+     {id:'X',name:'隔江候补店 K',lineKm:0.6,detourKm:5.1,detourDriveMin:16,unloadMin:4,waitMin:0,authorized:true,sku:'cup',packSpec:'500ml×1000套/箱',tempZone:'常温防压',causesLate:true,p:[113.321,23.108],xy:[380,29]},
+     {id:'Y',name:'沿线体育西茶吧',lineKm:0.9,detourKm:1.2,detourDriveMin:4,unloadMin:4,waitMin:0,authorized:true,sku:'cup',packSpec:'500ml×1000套/箱',tempZone:'常温防压',causesLate:false}
+    ],
+    receipt:null
+   }
+  ]
+ }
+ const state={
+  poolMode:'corridor',
+  store:{name:'D 店 · 体育西咖啡馆',address:'天河体育西路 88 号',entrance:'后街 2 号卸货入口（限高 2.8m）',p:[113.328,23.135],needsEntrance:false,source:'演示门店'},
+  probeSku:'milk',
+  probeRadiusKm:5,
+  probeSeq:0,
+  probeFaultMode:'none',
+  probeResult:null,
+  probeAt:null,
+  corridors:makeInitialCorridors(),
+  activeCorridorId:'C01',
+  zoomTier:'district',
+  viewKm:3,
+  mapEngine:'svg',
+  subTab:'schedule',
+  includeReturn:false,
+  delayTest:false,
+  selectedNodeId:'D',
+  streetChecks:{
+   unload:{state:'pass',evidence:'后街临停卸货位可停 15 分钟',date:'2026-12-24',hours:'06:30–10:30'},
+   access:{state:'pass',evidence:'主路无早高峰货车禁行标志',date:'2026-12-24',hours:'06:00–09:00'},
+   signage:{state:'limited',evidence:'行道树轻度遮挡西侧视线',date:'2026-12-24',hours:'全天'},
+   walk:{state:'pass',evidence:'距体育西路地铁口步行 180 米',date:'2026-12-24',hours:'全天'}
+  },
+  ledger:ce.createLedger({'wh-th-cold':30,'wh-zj-milk':48,'wh-th-pack1':120,'wh-th-pack2':80})
+ };
+ let cMap=null,cOverlays=[],cMapPending=false,cMapErr='';
+ const activeCorridor=()=>state.corridors.find(c=>c.id===state.activeCorridorId)||state.corridors[0];
+ const activeQuote=c=>c.quotes.find(q=>q.id===c.activeQuoteId)||c.quotes[0];
+ const myMember=c=>c.members.find(m=>m.mine)||c.members[0];
+
+ function bumpVersion(c,reason){
+  const hadConfirm=Object.keys(c.confirmations).length>0||['confirming','locked'].includes(c.status);
+  if(c.status==='locked'){
+   state.ledger.release({corridorId:c.id,idempotencyKey:'rel-auto-'+c.id+'-v'+c.version});
+  }
+  c.version++;
+  c.confirmations={};
+  c.moreExpensiveAccepted=false;
+  if(['locked','confirming'].includes(c.status))c.status='quoting';
+  c.versionReason=hadConfirm?(reason+'，版本号升至 v'+c.version+'，此前全员确认已自动失效，需重新确认。'):'';
+ }
+ function syncPoolMode(){
+  const isCorridor=state.poolMode==='corridor';
+  $('corridorWorkspace').hidden=!isCorridor;
+  $('tripHallWorkspace').hidden=isCorridor;
+  document.querySelectorAll('#poolModeSwitch [data-pool-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.poolMode===state.poolMode)));
+  $('poolLead').textContent=isCorridor
+   ?'门店定好位置后，先查附近谁能送，再和同路门店拼阶梯价、算清含运费到手价。'
+   :'零散急单顺路拼车：最多 6 人先取后送，核对装车体积与最晚送达时间。';
+  if(isCorridor&&state.mapEngine==='amap'&&cMap)requestAnimationFrame(()=>cMap.resize?.());
+ }
+ function renderStoreBar(){
+  $('corridorStoreTitle').textContent=state.store.name;
+  $('corridorStoreMeta').textContent=state.store.needsEntrance?'仅选中片区中心 · 待补门牌入口':(state.store.address+' · '+state.store.entrance);
+  const banner=$('storeEntranceBanner');
+  banner.hidden=!state.store.needsEntrance;
+  if(state.store.needsEntrance){
+   banner.innerHTML='<span><b>待补收货入口：</b>当前选中的是推荐片区中心，正式入团排线前需补充门牌号与货车卸货口（选址页方案与成本试算已自动保留）。</span><button type="button" class="mini" id="fixEntranceNow">立即补录门牌与卸货口</button>';
+   $('fixEntranceNow').onclick=openStorePicker
+  }
+ }
+ async function runProbe(silent=false){
+  const seq=++state.probeSeq;
+  const center=state.store.p.slice();
+  const radiusKm=state.probeRadiusKm;
+  const cats=skuToCategories[state.probeSku]||['cold','fresh','pack','factory'];
+  const c=activeCorridor();
+  const mine=myMember(c);
+  const demandQty=mine&&mine.active?mine.qty:0;
+  if(!silent)$('probeStatus').textContent='正在按 '+radiusKm+' 公里核对附近供应点…';
+  let liveLeads=[],failed=[];
+  if(state.probeFaultMode==='partial')failed=[cats[0]];
+  else if(state.probeFaultMode==='all')failed=cats.slice();
+  else if(!portable&&typeof localSupplyProbe==='function'&&navigator.onLine&&!silent){
+   try{
+    const live=await localSupplyProbe(center,radiusKm,cats);
+    if(seq!==state.probeSeq)return;
+    liveLeads=(live.leads||[]).map(x=>({...x,poiId:x.id,verifiedDelivery:false,basis:'高德 POI 2.0 实时检索线索（出货与服务围栏待补证）'}));
+    failed=live.failed||[]
+   }catch{}
+  }
+  if(seq!==state.probeSeq)return;
+  const combined=[...verifiedDepots,...(liveLeads.length?liveLeads:buildSyntheticLeads(center))];
+  state.probeResult=ce.probeSupply({center,radiusKm,categories:cats,records:combined,demandQty,failedCategories:failed,sku:state.probeSku});
+  state.probeAt=clockText(Date.now());
+  renderProbeBar();
+  if(current==='pool')renderMap()
+ }
+ function renderProbeBar(){
+  $('probeSku').value=state.probeSku;
+  document.querySelectorAll('[data-probe-km]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.probeKm===state.probeRadiusKm)));
+  const r=state.probeResult;
+  if(!r){
+   $('cntLeads').textContent='—';$('cntDeliverable').textContent='—';$('cntQuotable').textContent='—';
+   return
+  }
+  if(r.status==='failed'){
+   $('cntLeads').textContent='失败';$('cntDeliverable').textContent='—';$('cntQuotable').textContent='—';
+   $('probeStatus').textContent=r.message+(state.probeAt?'（'+state.probeAt+'）':'');
+   $('probeOutRadiusBtn').hidden=true;
+   return
+  }
+  $('cntLeads').textContent=(r.status==='partial'?'≥':'')+r.leads.length;
+  $('cntDeliverable').textContent=String(r.deliverable.length);
+  $('cntQuotable').textContent=r.quotablePending?'待填量':String(r.quotable.length);
+  $('probeStatus').textContent=r.message+' · '+state.probeAt+' 更新';
+  $('probeOutRadiusBtn').hidden=!r.outOfRadius.length;
+  if(r.outOfRadius.length)$('probeOutRadiusBtn').textContent='圈外可送补充 ('+r.outOfRadius.length+')';
+  $('probeFaultBtn').textContent=state.probeFaultMode==='none'?'容错演练':state.probeFaultMode==='partial'?'演练：部分超时':'演练：全部失败';
+ }
+ function openProbeList(initialTier='deliverable'){
+  if(!state.probeResult){toast('请先点击“探测附近供应商”');return}
+  const r=state.probeResult;
+  let tier=initialTier;
+  function paint(){
+   const tabs=[
+    ['leads','周边线索 ('+r.leads.length+')'],
+    ['deliverable','确认可配送 ('+r.deliverable.length+')'],
+    ['quotable','本次可报价 ('+(r.quotablePending?'待填箱数':r.quotable.length)+')'],
+    ['out','圈外补充 ('+r.outOfRadius.length+')']
+   ];
+   const list=tier==='leads'?r.leads:tier==='deliverable'?r.deliverable:tier==='quotable'?r.quotable:r.outOfRadius;
+   const hint=tier==='out'
+    ?'以下仓库位于 '+r.radiusKm+' 公里圈外，但声明服务围栏覆盖本店；单列展示，不计入圈内计数。'
+    :tier==='quotable'&&r.quotablePending
+    ?'请先在左侧“本店报量”填写大于 0 的箱数后再核对可报价仓库。'
+    :'共 '+list.length+' 条记录（按距收货入口未舍入直线距离精确复核 ≤ '+r.radiusKm*1000+' 米，多品类按并集去重）。';
+   dialog('附近供应商分层名单 · '+r.radiusKm+' 公里',
+    '<div class="stack"><div class="corridorModalTabs" id="probeTierTabs">'+tabs.map(([k,t])=>'<button type="button" class="mini" data-pt="'+k+'" aria-pressed="'+(k===tier)+'">'+t+'</button>').join('')+'</div>'+
+    '<p class="hint">'+esc(hint)+'</p>'+
+    '<div class="corridorModalList">'+(list.length?list.map(x=>'<article class="corridorModalItem"><div class="flex between"><strong>'+esc(x.name)+'</strong><span class="tag '+(x.verifiedDelivery?'good':'warm')+'">'+(x.verifiedDelivery?'已核验可送':'仅地图线索')+'</span></div><small>距收货口 '+x.metres+' 米 · 品类：'+x.categories.map(k=>ce.CATEGORY_NAMES[k]||k).join(' / ')+(x.enterprise?' · 企业：'+esc(x.enterprise):'')+'</small><small>'+esc(x.address||'位置待核')+'</small><small><b>判定依据：</b>'+esc(x.basis||'地图检索命中')+(x.stock?' · 当前可供 '+x.stock+' 箱':'')+'</small></article>').join(''):'<p class="box hint">当前分层暂无匹配记录。</p>')+'</div></div>');
+   $('probeTierTabs').onclick=e=>{const b=e.target.closest('[data-pt]');if(b){tier=b.dataset.pt;paint()}}
+  }
+  paint()
+ }
+ function openStorePicker(){
+  const siteShops=shortlist.map(s=>({name:s.name,p:s.p,address:s.area||('选址备选铺位 · '+F(s.p,4)),entrance:'请现场核对货车停靠口',needsEntrance:false,source:'来自供应链选址'}));
+  const zoneCenters=ranks.slice(0,3).map(z=>({name:z.label+'（推荐片区中心）',p:z.p,address:areaText(z)||('片区坐标 · '+F(z.p,4)),entrance:'',needsEntrance:true,source:'选址推荐片区'}));
+  dialog('切换收货门店 / 补录卸货入口',
+   '<div class="stack">'+
+   '<p class="hint">可从“供应链选址”直接导入备选铺位，或单独登记老店。切换门店不会改动选址页的备选铺位和成本试算。</p>'+
+   (siteShops.length?'<div class="stack"><h3>从供应链选址导入已选铺位</h3><div class="flex">'+siteShops.map((s,i)=>'<button type="button" class="mini" data-pick-shop="'+i+'">'+esc(s.name)+'</button>').join('')+'</div></div>':'')+
+   (zoneCenters.length?'<div class="stack"><h3>测试选中片区中心（需补门牌入口）</h3><div class="flex">'+zoneCenters.map((z,i)=>'<button type="button" class="mini" data-pick-zone="'+i+'">'+esc(z.name)+'</button>').join('')+'</div></div>':'')+
+   '<form id="corridorStoreForm" class="stack">'+
+   '<label>门店名称<input id="csName" required maxlength="40" value="'+esc(state.store.name)+'"></label>'+
+   '<label>门牌地址<input id="csAddr" required maxlength="80" value="'+esc(state.store.address)+'" placeholder="如 天河体育西路 88 号"></label>'+
+   '<label>货车卸货入口（选址片区必填）<input id="csGate" required maxlength="60" value="'+esc(state.store.entrance)+'" placeholder="如 后街 2 号卸货口"></label>'+
+   '<div class="flex between"><button type="button" class="mini" id="csResetDefault">恢复默认 D 店</button><button class="primary" type="submit">确认并更新门店</button></div>'+
+   '</form></div>');
+  $('dlg').querySelectorAll('[data-pick-shop]').forEach(b=>b.onclick=()=>{
+   const s=siteShops[+b.dataset.pickShop];
+   state.store={...s};$('modal').close();applyStoreChange()
+  });
+  $('dlg').querySelectorAll('[data-pick-zone]').forEach(b=>b.onclick=()=>{
+   const z=zoneCenters[+b.dataset.pickZone];
+   state.store={...z};$('modal').close();applyStoreChange();
+   toast('已选中推荐片区中心，请先补充门牌与卸货入口。')
+  });
+  $('csResetDefault').onclick=()=>{
+   state.store={name:'D 店 · 体育西咖啡馆',address:'天河体育西路 88 号',entrance:'后街 2 号卸货入口（限高 2.8m）',p:[113.328,23.135],needsEntrance:false,source:'演示门店'};
+   $('modal').close();applyStoreChange()
+  };
+  $('corridorStoreForm').onsubmit=e=>{
+   e.preventDefault();
+   state.store={...state.store,name:$('csName').value.trim(),address:$('csAddr').value.trim(),entrance:$('csGate').value.trim(),needsEntrance:false,source:'手动登记'};
+   $('modal').close();applyStoreChange()
+  }
+ }
+ function applyStoreChange(){
+  const c=activeCorridor(),mine=myMember(c);
+  if(mine){mine.name=state.store.name;mine.p=state.store.p.slice()}
+  renderStoreBar();runProbe(true);renderAll()
+ }
+ function renderCorridorList(){
+  const list=$('corridorList');
+  list.innerHTML=state.corridors.map(c=>{
+   const q=activeQuote(c),bill=ce.calcBill(c,q);
+   const on=c.id===state.activeCorridorId;
+   const statusLabel=(stageDefs.find(s=>s[0]===c.status)||['','已取消'])[1];
+   const gapText=!bill.reachedMin
+    ?('差 '+Math.max(0,bill.needStores)+' 店 / '+Math.max(0,bill.needQty)+' 箱成团')
+    :bill.nextTier
+    ?('再加 '+(bill.nextTier.minQty-bill.totalQty)+' 箱每箱降 '+ce.fenText(bill.unitFen-bill.nextTier.unitFen))
+    :('已达最优档 '+ce.fenText(bill.unitFen)+'/箱');
+   return '<button type="button" class="corridorCard" style="--corridor-tone:'+c.tone+'" data-cid="'+c.id+'" aria-pressed="'+on+'">'+
+    '<span class="corridorCardHead"><span class="corridorCode"><i></i>'+c.code+' · '+esc(c.tempZone)+'</span><span class="tag '+(c.status==='cancelled'?'warm':bill.reachedMin?'good':'warm')+'">'+statusLabel+'</span></span>'+
+    '<strong>'+esc(c.name)+'</strong>'+
+    '<small>'+bill.storeCount+' 店 · '+bill.totalQty+' 箱 · '+gapText+'</small>'+
+    '<small>'+esc(c.cutoffText)+'</small></button>'
+  }).join('')
+ }
+ function renderLeftControls(c,bill){
+  const activeCount=c.members.filter(m=>m.active).length;
+  const isMilk8=c.members.length===8;
+  $('corridorQuickN').parentElement.hidden=!isMilk8;
+  if(isMilk8){
+   document.querySelectorAll('#corridorQuickN [data-corridor-n]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.corridorN===activeCount)))
+  }
+  const mine=myMember(c);
+  if(mine){
+   if(document.activeElement!==$('myQtyInput'))$('myQtyInput').value=mine.qty;
+   if(document.activeElement!==$('myCapInput'))$('myCapInput').value=mine.capFen!=null?(mine.capFen/100):'';
+   if(document.activeElement!==$('myBaselineInput'))$('myBaselineInput').value=mine.baselineFen!=null?(mine.baselineFen/100):'';
+  }
+  $('corridorSplitMode').value=c.splitMode;
+  $('corridorSplitMode').disabled=['locked','delivering','completed'].includes(c.status);
+  $('corridorActiveSummary').textContent=activeCount+' / '+c.members.length+' 店参与 · 共 '+bill.totalQty+' 箱';
+  $('corridorMemberList').innerHTML=c.members.map(m=>'<button type="button" class="memberChip '+(m.mine?'mine ':'')+(m.active?'':'off')+'" data-toggle-member="'+m.id+'" title="'+(m.mine?'本店（点击切换选中查看）':'点击切换'+esc(m.name)+'参与或退团')+'"><b>'+esc(m.id)+(m.mine?' 本店':'')+'</b><small>'+(m.active?m.qty+' 箱':'已退出')+'</small></button>').join('');
+  const xCand=c.candidates[0];
+  $('corridorWaitlistBox').innerHTML=xCand
+   ?'<strong>候补反例 · '+esc(xCand.name)+'：</strong>直线仅 '+xCand.lineKm+' km，但绕行增加 '+xCand.detourKm+' km / '+(xCand.detourDriveMin+xCand.unloadMin)+' 分钟，自动排入候补不拖慢本团。'
+   :'当前走廊暂无候补门店。'
+ }
+ function renderSvgMap(c,bill,sched){
+  const wrap=$('corridorSvgWrap');
+  const tier=state.zoomTier;
+  const activeCount=c.members.filter(m=>m.active).length;
+  const routeColor=!bill.reachedMin||!sched.ok?'#6b8480':c.tone;
+  const dash=!bill.reachedMin||!sched.ok?'7 5':'none';
+  if(tier==='city'){
+   // City / District overview: corridors flylines + clusters (only show demand heat when >= 3 stores)
+   const clusters=state.corridors.map((cor,idx)=>{
+    const cb=ce.calcBill(cor,activeQuote(cor));
+    const tx=idx===0?520:590,ty=idx===0?115:182,dx=idx===0?140:175,dy=idx===0?165:75;
+    const width=Math.min(10,Math.max(3,Math.round(cb.totalQty/3.5)));
+    return '<g data-cid-map="'+cor.id+'" class="cNode">'+
+     (cb.storeCount>=3?'<circle cx="'+tx+'" cy="'+ty+'" r="'+(30+cb.storeCount*3)+'" fill="'+cor.tone+'" opacity="0.16"/><circle cx="'+tx+'" cy="'+ty+'" r="'+(16+cb.storeCount*2)+'" fill="'+cor.tone+'" opacity="0.24"/>':'')+
+     '<path d="M'+dx+' '+dy+' Q'+((dx+tx)/2)+' '+(Math.min(dy,ty)-48)+' '+tx+' '+ty+'" fill="none" stroke="'+cor.tone+'" stroke-width="'+width+'" stroke-dasharray="10 5" opacity="0.88"/>'+
+     '<rect x="'+(dx-46)+'" y="'+(dy-17)+'" width="92" height="34" rx="8" fill="#123b38"/><text x="'+dx+'" y="'+(dy+5)+'" text-anchor="middle" fill="#fff" font-size="13">'+esc(cor.code)+' 批仓</text>'+
+     '<circle cx="'+tx+'" cy="'+ty+'" r="18" fill="'+cor.tone+'" stroke="#fff" stroke-width="3"/><text x="'+tx+'" y="'+(ty+5)+'" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">'+cb.storeCount+'店</text>'+
+     '<rect x="'+(tx+24)+'" y="'+(ty-22)+'" width="206" height="44" rx="8" fill="#fff" stroke="'+cor.tone+'" stroke-width="1.5"/>'+
+     '<text x="'+(tx+34)+'" y="'+(ty-3)+'" fill="#163532" font-size="12.5" font-weight="700">'+esc(cor.name.slice(0,14))+'</text>'+
+     '<text x="'+(tx+34)+'" y="'+(ty+14)+'" fill="#4c645f" font-size="11.5">'+cb.totalQty+' 箱 · 近7天活跃团 4 次</text></g>'
+   }).join('');
+   wrap.innerHTML='<svg viewBox="0 0 800 320" role="img" aria-label="城市区级走廊总览图">'+
+    '<rect width="800" height="320" fill="#edf2ec"/><path d="M-10 242 Q260 225 460 232 T820 212" stroke="#b6dde5" stroke-width="22" fill="none"/>'+
+    '<text x="640" y="238" fill="#2c6678" font-size="12">珠江主航道</text>'+
+    '<path d="M0 95H800M0 190H800M250 0V320M520 0V320" stroke="#fff" stroke-width="6" fill="none"/>'+
+    clusters+
+    '<rect x="16" y="274" width="420" height="30" rx="8" fill="#ffffffeb"/><text x="28" y="294" fill="#3a4f4b" font-size="12">平台报量热度（仅 ≥3 家授权店片区显示，线宽按已报箱数分档）</text></svg>';
+   wrap.querySelectorAll('[data-cid-map]').forEach(el=>el.onclick=()=>{state.activeCorridorId=el.dataset.cidMap;state.zoomTier='district';renderAll()});
+   return
+  }
+  if(tier==='street'){
+   const score=ce.calcStreetScore(state.streetChecks);
+   wrap.innerHTML='<svg viewBox="0 0 800 320" role="img" aria-label="街道级收货入口与卸货风险图">'+
+    '<rect width="800" height="320" fill="#eef2eb"/>'+
+    '<rect x="40" y="24" width="210" height="90" rx="10" fill="#dde5da"/><rect x="295" y="24" width="220" height="90" rx="10" fill="#dde5da"/><rect x="555" y="24" width="205" height="90" rx="10" fill="#dde5da"/>'+
+    '<rect x="40" y="205" width="310" height="90" rx="10" fill="#dde5da"/><rect x="400" y="205" width="360" height="90" rx="10" fill="#dde5da"/>'+
+    '<path d="M0 158H800" stroke="#fff" stroke-width="34" fill="none"/><path d="M0 158H800" stroke="#cbd5ce" stroke-width="2" stroke-dasharray="10 8" fill="none"/>'+
+    '<path d="M272 0V320M535 0V158" stroke="#fff" stroke-width="20" fill="none"/>'+
+    '<path d="M30 150 H395 V122" stroke="'+(score.veto?'#b3261e':'#00715c')+'" stroke-width="6" fill="none" stroke-linecap="round"/>'+
+    '<path d="M415 170 H620 V206" stroke="#2f66c4" stroke-width="4" stroke-dasharray="6 5" fill="none"/>'+
+    '<g class="cNode" data-node="ENTRANCE" transform="translate(405 110)"><rect x="-74" y="-34" width="148" height="44" rx="10" fill="#c04400" stroke="#fff" stroke-width="2.5"/><text x="0" y="-15" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">'+esc(state.store.name.slice(0,11))+'</text><text x="0" y="1" text-anchor="middle" fill="#ffe6d5" font-size="10.5">本店收货入口</text></g>'+
+    '<g class="cNode" data-node="UNLOAD" transform="translate(345 148)"><circle r="13" fill="'+(score.veto?'#b3261e':'#00715c')+'" stroke="#fff" stroke-width="2.5"/><text y="4" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">卸</text></g>'+
+    '<rect x="148" y="122" width="175" height="28" rx="7" fill="#fff" stroke="'+(score.veto?'#b3261e':'#00715c')+'"/><text x="235" y="141" text-anchor="middle" fill="'+(score.veto?'#b3261e':'#0f5246')+'" font-size="12">'+(score.veto?'货车受限 · 不可卸货':'后街卸货点 · 临停 15 分')+'</text>'+
+    '<g class="cNode" data-node="COMP1" transform="translate(625 225)"><circle r="12" fill="#5e6d7d" stroke="#fff" stroke-width="2"/><text y="4" text-anchor="middle" fill="#fff" font-size="11">竞</text></g>'+
+    '<rect x="645" y="210" width="132" height="30" rx="7" fill="#fff"/><text x="711" y="230" text-anchor="middle" fill="#3a4552" font-size="11.5">同类咖啡店 · 140m</text>'+
+    '<rect x="16" y="274" width="490" height="30" rx="8" fill="#ffffffeb"/><text x="28" y="294" fill="#374d48" font-size="12">实线：货车进场路径 · 蓝色虚线：步行推荐路径（非实测客流，详见下方风险卡）</text></svg>';
+   wrap.querySelectorAll('[data-node]').forEach(el=>el.onclick=()=>{state.selectedNodeId=el.dataset.node;renderInspector(c,bill,sched)});
+   return
+  }
+  // District view (default 12 <= z < 16): exact PRD 8-stop corridor + river + across-river X detour + 15-min approx ring + probed depots
+  const activePts=[[c.depot.xy[0],c.depot.xy[1]],...c.members.filter(m=>m.active).map(m=>m.xy)];
+  const mine=myMember(c);
+  const ringR=state.viewKm===1?62:state.viewKm===3?112:156;
+  const depotDots=(state.probeResult?.deliverable||[]).slice(0,5).map((d,i)=>{
+   const px=88+i*148,py=i%2?234:76;
+   return '<g class="cNode" data-probe-dot="'+d.id+'" transform="translate('+px+' '+py+')"><rect x="-7" y="-7" width="14" height="14" rx="3" fill="#245cc0" stroke="#fff" stroke-width="2"/><title>'+esc(d.name)+'（'+d.metres+'m）</title></g>'
+  }).join('');
+  const xCand=c.candidates[0];
+  wrap.innerHTML='<svg viewBox="0 0 800 280" role="img" aria-label="商圈级走廊路线图，点击任意节点查看详情">'+
+   '<defs><pattern id="cBlocks" x="0" y="0" width="96" height="75" patternUnits="userSpaceOnUse"><rect width="90" height="69" fill="#e2e9df" rx="5"/><path d="M52 0V69M0 45H52" stroke="#f1f4ed" stroke-width="4"/></pattern></defs>'+
+   '<rect width="800" height="280" fill="url(#cBlocks)"/>'+
+   '<circle cx="'+mine.xy[0]+'" cy="'+mine.xy[1]+'" r="'+ringR+'" fill="#00715c" fill-opacity="0.06" stroke="#00715c" stroke-opacity="0.35" stroke-dasharray="6 5" stroke-width="1.5"/>'+
+   '<rect x="16" y="214" width="218" height="24" rx="7" fill="#ffffffeb" stroke="#cde0d9"/><text x="26" y="230" fill="#20594e" font-size="11.5">距离圈约 '+state.viewKm+' km（缺等时圈接口）</text>'+
+   '<path d="M-10 85Q170 66 293 68T516 69T820 45" stroke="#b3dce4" stroke-width="25" fill="none"/>'+
+   '<path d="M105 0V280M665 0V280M0 230H800M380 100V280M516 93V280M0 29H800" fill="none" stroke="#fff" stroke-width="8"/>'+
+   '<path d="M0 167H221L280 117H375L445 150H540L617 116H800" stroke="#fff" stroke-width="21" stroke-linejoin="round" fill="none"/>'+
+   (xCand?.xy?'<path d="M375 117L280 117L221 167H105V29H380" fill="none" stroke="#927a6b" stroke-dasharray="5 6" stroke-width="2.2"/><g class="cNode" data-node="X" transform="translate(380 29)"><circle r="13" fill="#fff" stroke="#9b614a" stroke-width="2.5"/><text y="5" text-anchor="middle" fill="#924823" font-size="14" font-weight="700">X</text></g><rect x="402" y="12" width="248" height="32" rx="8" fill="#fff" stroke="#e2c2ad"/><text x="414" y="33" fill="#89401c" font-size="13">隔河候补 · 绕行 +'+(xCand.detourDriveMin+xCand.unloadMin)+' 分钟</text>':'')+
+   '<text x="166" y="78" fill="#286378" font-size="12.5">河 道</text>'+
+   '<polyline points="'+activePts.map(p=>p.join(',')).join(' ')+'" fill="none" stroke="'+routeColor+'" stroke-width="6" stroke-dasharray="'+dash+'" stroke-linejoin="round" stroke-linecap="round"/>'+
+   depotDots+
+   '<g class="cNode" data-node="DEPOT" transform="translate(50 167)"><rect x="-25" y="-20" width="50" height="40" rx="9" fill="#133f3d" stroke="'+(state.selectedNodeId==='DEPOT'?'#ff8933':'#fff')+'" stroke-width="2.5"/><text y="5" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">批仓</text></g>'+
+   c.members.map(m=>{
+    const fill=!m.active?'#768782':m.mine?'#c45213':c.tone;
+    const sel=state.selectedNodeId===m.id;
+    const stopInfo=sched.timeline.find(t=>t.id===m.id);
+    const ring=stopInfo?.late?'#d92d20':sel?'#ff9e44':'#fff';
+    return '<g class="cNode" data-node="'+m.id+'" transform="translate('+m.xy[0]+' '+m.xy[1]+')"><circle r="'+(sel?18:16)+'" fill="'+fill+'" stroke="'+ring+'" stroke-width="'+(sel||stopInfo?.late?4:3)+'"/><text y="5" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">'+esc(m.id)+'</text></g>'
+   }).join('')+
+   '<rect x="'+(mine.xy[0]-42)+'" y="'+(mine.xy[1]+25)+'" rx="6" width="84" height="25" fill="#fff2e8" stroke="#f0b892"/><text x="'+mine.xy[0]+'" y="'+(mine.xy[1]+42)+'" fill="#9b400d" font-size="12.5" font-weight="700" text-anchor="middle">本店 '+mine.qty+' 箱</text>'+
+   '<text x="20" y="264" font-size="12" fill="#47615a">点击任意站点查看账单与到站时刻 · '+activeCount+' 家参与</text>'+
+   '<text x="780" y="264" font-size="12" fill="#47615a" text-anchor="end">'+esc(c.tempZone)+' · 单仓单车</text></svg>';
+  wrap.querySelectorAll('[data-node]').forEach(el=>el.onclick=()=>{state.selectedNodeId=el.dataset.node;renderAll()});
+  wrap.querySelectorAll('[data-probe-dot]').forEach(el=>el.onclick=()=>openProbeList('deliverable'))
+ }
+ async function renderAmap(c,bill,sched){
+  const box=$('corridorAmapCanvas');
+  if(!navigator.onLine){
+   cMapErr='离线中，已自动回退到示意路网。';
+   state.mapEngine='svg';renderMap();return
+  }
+  if(!cMap&&!cMapPending){
+   cMapPending=true;
+   $('corridorMapBadge').textContent='正在加载高德实图…';
+   try{
+    await loadMapAPI();
+    if(current!=='pool'||state.mapEngine!=='amap'){cMapPending=false;return}
+    cMap=new AMap.Map('corridorAmapCanvas',{
+     viewMode:'2D',zoom:state.zoomTier==='city'?11:state.zoomTier==='street'?16.5:13.8,
+     center:state.store.p,zooms:[9,18.5],resizeEnable:true
+    });
+    cMap.on('zoomend',()=>{
+     const next=ce.zoomTier(cMap.getZoom(),state.zoomTier);
+     if(next!==state.zoomTier){
+      state.zoomTier=next;
+      syncMapToolButtons();
+      paintAmapOverlays(activeCorridor(),ce.calcBill(activeCorridor(),activeQuote(activeCorridor())),buildSched(activeCorridor()));
+      renderInspector(activeCorridor(),ce.calcBill(activeCorridor(),activeQuote(activeCorridor())),buildSched(activeCorridor()))
+     }
+    });
+    cMapErr=''
+   }catch(e){
+    cMapErr='高德实图暂不可用（'+e.message+'），已降级为示意路网。';
+    state.mapEngine='svg';
+    cMapPending=false;
+    renderMap();
+    toast(cMapErr);
+    return
+   }
+   cMapPending=false
+  }
+  if(cMap){
+   box.hidden=false;
+   requestAnimationFrame(()=>cMap.resize?.());
+   paintAmapOverlays(c,bill,sched)
+  }
+ }
+ function paintAmapOverlays(c,bill,sched){
+  if(!cMap)return;
+  if(cOverlays.length)cMap.remove(cOverlays);
+  cOverlays=[];
+  const activePts=[c.depot.p,...c.members.filter(m=>m.active).map(m=>m.p)];
+  const routeColor=!bill.reachedMin||!sched.ok?'#6b8480':c.tone;
+  cOverlays.push(new AMap.Polyline({
+   path:activePts,strokeColor:routeColor,strokeWeight:5,
+   strokeStyle:!bill.reachedMin||!sched.ok?'dashed':'solid',strokeOpacity:0.9
+  }));
+  if(state.zoomTier==='district'){
+   cOverlays.push(new AMap.Circle({
+    center:state.store.p,radius:state.viewKm*1000,
+    fillColor:'#00715c',fillOpacity:0.06,strokeColor:'#00715c',strokeWeight:1.5,strokeStyle:'dashed'
+   }))
+  }
+  const addMark=(pos,text,bg,id)=>{
+   const m=new AMap.Marker({
+    position:pos,anchor:'center',
+    content:'<div style="padding:4px 9px;border-radius:99px;background:'+bg+';color:#fff;font:700 12px/1.2 sans-serif;border:2px solid #fff;box-shadow:0 2px 8px #0003;white-space:nowrap">'+esc(text)+'</div>'
+   });
+   m.on('click',()=>{state.selectedNodeId=id;renderAll()});
+   cOverlays.push(m)
+  };
+  addMark(c.depot.p,'批仓','#123b38','DEPOT');
+  for(const m of c.members){
+   addMark(m.p,m.mine?m.id+' 本店':m.id,!m.active?'#768782':m.mine?'#c45213':c.tone,m.id)
+  }
+  const xCand=c.candidates[0];
+  if(xCand?.p)addMark(xCand.p,'X 候补','#924823','X');
+  cMap.add(cOverlays)
+ }
+ function syncMapToolButtons(){
+  document.querySelectorAll('#corridorZoomTabs [data-zoom-tier]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.zoomTier===state.zoomTier)));
+  document.querySelectorAll('#corridorRangePills [data-view-km]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.viewKm===state.viewKm)));
+  document.querySelectorAll('#corridorMapEngine [data-map-engine]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mapEngine===state.mapEngine)));
+  $('corridorRangePills').hidden=state.zoomTier!=='district';
+  const tierLabels={city:'城市/区级 (z < 12) · 活跃走廊飞线',district:'商圈级 (12 ≤ z < 16) · 走廊与 '+state.viewKm+'km 范围',street:'街道级 (z ≥ 16) · 入口卸货与便利度'};
+  $('corridorMapBadge').textContent=tierLabels[state.zoomTier]
+ }
+ function renderMap(){
+  const c=activeCorridor(),q=activeQuote(c),bill=ce.calcBill(c,q),sched=buildSched(c);
+  syncMapToolButtons();
+  const useAmap=state.mapEngine==='amap';
+  $('corridorSvgWrap').hidden=useAmap;
+  $('corridorAmapCanvas').hidden=!useAmap;
+  $('corridorMapSource').textContent=(q.truckSpec.truckVerified?'已核货车路网':'模拟演练路线 · 缺货车权限禁止正式发车')+(cMapErr?' · '+cMapErr:'');
+  if(useAmap)renderAmap(c,bill,sched);else renderSvgMap(c,bill,sched);
+  renderInspector(c,bill,sched);
+  $('corridorLegend').innerHTML=
+   '<span><i style="background:'+c.tone+'"></i>参与门店</span>'+
+   '<span><i style="background:#c45213"></i>本店</span>'+
+   '<span><i style="background:#768782"></i>退出店</span>'+
+   '<span><i style="background:#245cc0;border-radius:2px"></i>可配送仓</span>'+
+   '<span><i class="lineKey" style="border-color:'+c.tone+'"></i>走廊路径</span>'+
+   '<span><i class="dashKey"></i>候补绕行 / 待核</span>'
+ }
+ function renderInspector(c,bill,sched){
+  const el=$('corridorNodeInspector'),id=state.selectedNodeId;
+  if(id==='DEPOT'){
+   const q=activeQuote(c);
+   el.innerHTML='<span><b>发货仓：</b>'+esc(q.supplier)+' · '+esc(q.truckLabel)+' · 可供 '+state.ledger.available(q.warehouseId,c.status==='locked'?c.id:'')+' 箱 · '+ce.clockMin(q.departMin)+' 发车</span><button type="button" class="mini" id="inspQuoteBtn">调报价/车型</button>';
+   $('inspQuoteBtn').onclick=openSupplierQuoteDialog;return
+  }
+  if(id==='X'){
+   const x=c.candidates[0];
+   el.innerHTML='<span><b>'+esc(x.name)+'：</b>距线路仅 '+x.lineKm+' km，隔河绕行增加 '+x.detourKm+' km / '+(x.detourDriveMin+x.unloadMin)+' 分钟 → 排入候补。</span><button type="button" class="mini" id="inspDetourBtn">查看同路校验</button>';
+   $('inspDetourBtn').onclick=()=>{state.subTab='detour';renderSubPanel(c,bill,sched)};return
+  }
+  if(['ENTRANCE','UNLOAD','COMP1'].includes(id)){
+   const score=ce.calcStreetScore(state.streetChecks);
+   el.innerHTML='<span><b>街道现场：</b>'+esc(state.store.entrance)+' · 到店便利度 <b>'+score.headline+'</b></span><button type="button" class="mini" id="inspStreetBtn">编辑风险卡</button>';
+   $('inspStreetBtn').onclick=()=>{state.subTab='street';renderSubPanel(c,bill,sched)};return
+  }
+  const m=c.members.find(x=>x.id===id)||myMember(c);
+  const bRow=bill.rows.find(r=>r.id===m.id);
+  const sRow=sched.timeline.find(t=>t.id===m.id);
+  el.innerHTML='<span><b>'+esc(m.name)+'</b>'+(m.active?' · '+m.qty+' 箱 · '+(sRow?'预计 '+ce.clockMin(sRow.finish)+' 卸完（窗口 '+ce.clockMin(sRow.winStart)+'–'+ce.clockMin(sRow.winEnd)+'）':'')+(bRow&&bill.reachedMin?' · 应付 '+ce.fenText(bRow.totalFen):''):' · 当前已退出本团')+'</span>'+
+   (m.mine?'<span class="tag cold">当前本店</span>':'<button type="button" class="mini" id="inspToggleBtn">'+(m.active?'演练退团':'重新加入')+'</button>');
+  if($('inspToggleBtn'))$('inspToggleBtn').onclick=()=>toggleMember(m.id)
+ }
+ function buildSched(c){
+  const q=activeQuote(c);
+  const delayAfter=state.delayTest&&c.members.some(m=>m.id==='G'&&m.active)?'G':null;
+  return ce.replaySchedule(c.members,{
+   departMin:q.departMin,unloadMin:4,
+   delayAfterId:delayAfter,delayMin:delayAfter?7:0,
+   includeReturn:state.includeReturn,returnLeg:q.returnLeg,
+   maxTransitMin:c.maxTransitMin,
+   boxKg:c.boxKg,boxM3:c.boxM3,tempZone:c.tempZone,
+   truckSpec:q.truckSpec
+  })
+ }
+ function renderSubPanel(c,bill,sched){
+  document.querySelectorAll('#corridorSubTabs [data-subtab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.subtab===state.subTab)));
+  $('corridorScheduleToggles').hidden=state.subTab!=='schedule';
+  $('toggleReturnLeg').checked=state.includeReturn;
+  $('toggleDelayTest').checked=state.delayTest;
+  const host=$('corridorSubPanel');
+  if(state.subTab==='schedule'){
+   const q=activeQuote(c);
+   host.innerHTML='<div class="scheduleSummary '+(sched.ok?'':'bad')+'">'+
+    '<span><b>发车：</b>'+ce.clockMin(sched.departMin)+'</span>'+
+    '<span><b>送货全程：</b>'+sched.driveKm+' km / '+sched.deliveryElapsedMin+' 分钟（行驶 '+sched.driveMin+' + 等待 '+sched.waitMin+' + 卸货 '+sched.unloadTotal+'）</span>'+
+    '<span><b>最紧张站：</b>'+(sched.tightestId?sched.tightestId+' 店（'+(sched.minSlack>=0?'余 '+sched.minSlack:'超 '+Math.abs(sched.minSlack))+' 分）':'—')+'</span>'+
+    '<span><b>载重 / 容积：</b>'+sched.totalKg+' / '+q.truckSpec.payloadKg+' kg · '+sched.totalM3+' / '+q.truckSpec.volumeM3+' m³</span>'+
+    (sched.includeReturn&&sched.returnLeg?'<span><b>含返仓段：</b>+'+sched.returnLeg.km+' km / +'+sched.returnLeg.min+' 分钟 → '+ce.clockMin(sched.returnFinishMin)+' 回仓（往返共 '+sched.roundTripKm+' km）</span>':'')+
+    '</div>'+
+    (sched.issues.length?'<div class="corridorAlert err"><span><b>排线拦截：</b>'+sched.issues.map(i=>esc(i.text)).join('；')+'</span></div>':'')+
+    '<div class="corridorTableWrap"><table><thead><tr><th>站点</th><th>状态</th><th>增驶</th><th>收货窗口</th><th>抵达 → 卸完</th><th>余量</th></tr></thead><tbody>'+
+    c.members.map(m=>{
+     const t=sched.timeline.find(x=>x.id===m.id);
+     if(!t)return '<tr class="isOff"><td>'+esc(m.name)+'</td><td>已退出</td><td>—</td><td>'+ce.clockMin(m.winStart)+'–'+ce.clockMin(m.winEnd)+'</td><td colspan="2">未纳入本趟排线</td></tr>';
+     return '<tr class="'+(t.late?'isLate':m.mine?'isMine':'')+'"><td>'+esc(m.name)+(m.mine?' ★':'')+'</td><td>'+(t.late?'<span class="tag warm">超时</span>':'<span class="tag good">准时</span>')+'</td><td>'+t.legKm+'km/'+t.legMin+'分</td><td>'+ce.clockMin(t.winStart)+'–'+ce.clockMin(t.winEnd)+'</td><td>'+ce.clockMin(t.arrive)+(t.wait?'(等'+t.wait+'分)':'')+' → <b>'+ce.clockMin(t.finish)+'</b></td><td>'+(t.slack>=0?'余 '+t.slack+' 分':'超 '+Math.abs(t.slack)+' 分')+'</td></tr>'
+    }).join('')+
+    '</tbody></table></div>'+
+    '<p class="hint" style="margin-top:.55rem">当前为演练排线模型（单仓单车单温区）。正式发车前须由服务端核验高德物流排线与货车限行，未核实货车权限时仅允许议价试算。</p>';
+   return
+  }
+  if(state.subTab==='street'){
+   const s=ce.calcStreetScore(state.streetChecks);
+   host.innerHTML='<div class="streetScoreHead '+(s.veto?'veto':'')+'"><div><small>街道级 · 到店便利度评分（满分 100，缺项不硬凑）</small><div class="streetBigScore">'+esc(s.headline)+'</div></div><span class="hint">证据日期：2026-12-24 · 切换任一项状态实时重算</span></div>'+
+    '<div class="streetChecks">'+s.details.map(d=>'<article class="streetCheckCard"><div class="flex between"><strong>'+d.title+'（满分 '+d.max+'）</strong><span class="tag '+(d.state==='pass'?'good':d.state==='pending'?'':'warm')+'">'+(d.pts===null?'待核验':d.pts+' 分')+'</span></div><select data-street-key="'+d.key+'" aria-label="'+d.title+'核验状态">'+[['pass','通过（满分）'],['limited','受限（半分）'],['blocked','不可用 / 货车禁行（0 分）'],['pending','待核验（暂不计总分）']].map(([v,lbl])=>'<option value="'+v+'" '+(d.state===v?'selected':'')+'>'+lbl+'</option>').join('')+'</select><small><b>现场证据：</b>'+esc(d.evidence)+'（适用 '+esc(d.hours)+'）</small></article>').join('')+'</div>';
+   host.querySelectorAll('[data-street-key]').forEach(sel=>sel.onchange=()=>{
+    state.streetChecks[sel.dataset.streetKey].state=sel.value;
+    renderAll()
+   });
+   return
+  }
+  // Detour counterexamples tab (T04)
+  const rules={maxDetourKm:3,maxDetourMin:12,sku:c.sku,packSpec:c.packSpec,tempZone:c.tempZone};
+  host.innerHTML='<p class="hint" style="margin-bottom:.65rem">同路判定阈值：增驶 ≤ 3.0 km 且含等待卸货增时 ≤ 12 分钟，且须满足同商品、同箱规、同温区与已授权条件。以下为 PRD 第 04 节反例校验：</p>'+
+   '<div class="detourGrid">'+c.candidates.map(cand=>{
+    const ev=ce.evaluateDetour(cand,rules);
+    const cls=ev.decision==='joinable'?'pass':ev.decision==='waitlist'?'waitlist':'reject';
+    return '<article class="detourCard '+cls+'"><div class="flex between"><strong>'+esc(cand.name)+'</strong><span class="tag '+(cls==='pass'?'good':'warm')+'">'+esc(ev.label)+'</span></div>'+
+     '<small>直线距线路 '+cand.lineKm+' km · 实测增驶 '+cand.detourKm+' km / '+(cand.detourDriveMin+cand.unloadMin)+' 分钟 · 箱规 '+esc(cand.packSpec)+'</small>'+
+     '<p style="margin:0;font-size:.84rem">'+esc(ev.reason)+'</p></article>'
+   }).join('')+'</div>'
+ }
+ function renderBillPanel(c,bill,sched){
+  const q=activeQuote(c),mine=bill.mine;
+  const statusIdx=stageDefs.findIndex(s=>s[0]===c.status);
+  const statusLabel=c.status==='cancelled'?'已取消':(stageDefs[statusIdx]?.[1]||'招募中');
+  $('corridorStateBadge').textContent=statusLabel+' · v'+c.version;
+  $('corridorStateBadge').className='tag '+(c.status==='cancelled'||!bill.reachedMin?'warm':'good');
+  $('corridorStageRail').innerHTML=stageDefs.map(([k,lbl],idx)=>{
+   const cls=c.status==='cancelled'?'cancelled':idx<statusIdx?'done':idx===statusIdx?'now':'';
+   return '<span class="stageStep '+cls+'">'+lbl+'</span>'
+  }).join('');
+  // 4 KPI boxes
+  if(!bill.reachedMin||!mine){
+   $('kpiMyTotal').textContent='未成团';
+   $('kpiPerBox').textContent='差 '+bill.needStores+' 店 / '+bill.needQty+' 箱';
+   $('kpiMySave').textContent='—';
+   $('kpiSavePct').textContent='达起订门槛后锁价';
+   $('kpiUnitPrice').textContent='预估 '+ce.fenText(bill.unitFen)+'/箱';
+   $('mobPriceVal').textContent='暂未成团';
+   $('mobPriceSub').textContent='差 '+bill.needStores+' 店 / '+bill.needQty+' 箱';
+  }else{
+   $('kpiMyTotal').textContent=ce.fenText(mine.totalFen);
+   $('kpiPerBox').textContent='折合 '+ce.fenText(mine.perBoxFen)+' / 箱';
+   if(mine.baselineFen===null){
+    $('kpiMySave').textContent='待补单采价';
+    $('kpiSavePct').textContent='左侧填写单采基线后比较'
+   }else if(mine.savingFen>=0){
+    $('kpiMySave').textContent='省 '+ce.fenText(mine.savingFen);
+    $('kpiSavePct').textContent=mine.savingPct!==null?('降幅 '+mine.savingPct.toFixed(1)+'%'):'基线为 0 不计占比'
+   }else{
+    $('kpiMySave').textContent='贵 '+ce.fenText(-mine.savingFen);
+    $('kpiSavePct').textContent='高于单采，须明确接受'
+   }
+   $('kpiUnitPrice').textContent='团价 '+ce.fenText(bill.unitFen)+' / 箱';
+   $('mobPriceVal').textContent=ce.fenText(mine.totalFen);
+   $('mobPriceSub').textContent=mine.savingFen>0?('比单采省 '+ce.fenText(mine.savingFen)):'本店含运费到手价';
+  }
+  const myStop=mine?sched.timeline.find(t=>t.id===mine.id):null;
+  $('kpiMyEta').textContent=myStop?(ce.clockMin(myStop.finish)+(myStop.late?' 超时':' 卸完')):'—';
+  $('kpiMyWindow').textContent=myStop?('窗口 '+ce.clockMin(myStop.winStart)+'–'+ce.clockMin(myStop.winEnd)):'本店未参与';
+  $('kpiGroupQty').textContent=bill.storeCount+' 店 · '+bill.totalQty+' 箱';
+  // Tier progress
+  const topTier=q.tiers[q.tiers.length-1]||q.tiers[0];
+  const pct=Math.min(100,Math.round((bill.totalQty/Math.max(1,topTier.minQty))*100));
+  $('tierBarFill').style.width=pct+'%';
+  $('tierVersionTag').textContent='版本 v'+c.version;
+  if(!bill.reachedMin){
+   $('tierHeadline').textContent='暂未成团：还差 '+bill.needStores+' 家店、'+bill.needQty+' 箱';
+   $('tierSubHint').textContent='起订门槛为至少 '+bill.minStores+' 店且 '+bill.minQty+' 箱。达到后解锁整单阶梯价。'
+  }else if(bill.nextTier){
+   const need=bill.nextTier.minQty-bill.totalQty;
+   const drop=bill.unitFen-bill.nextTier.unitFen;
+   $('tierHeadline').textContent='再加 '+need+' 箱，全团每箱再降 '+ce.fenText(drop);
+   $('tierSubHint').textContent='当前 '+bill.totalQty+' 箱按 '+ce.fenText(bill.unitFen)+'/箱，满 '+bill.nextTier.minQty+' 箱整单同档降至 '+ce.fenText(bill.nextTier.unitFen)+'/箱。'
+  }else{
+   $('tierHeadline').textContent='已达最高优惠档 '+ce.fenText(bill.unitFen)+' / 箱';
+   $('tierSubHint').textContent='全团 '+bill.storeCount+' 店共 '+bill.totalQty+' 箱，'+(bill.groupSavingFen>0?'全团合计比单采省 '+ce.fenText(bill.groupSavingFen)+(bill.groupSavingPct?'（约 '+bill.groupSavingPct.toFixed(1)+'%）':''):'可确认本版账单并锁团')+'。'
+  }
+  // Alerts
+  const alerts=[];
+  if(c.versionReason)alerts.push(['warn',c.versionReason]);
+  if(state.store.needsEntrance)alerts.push(['warn','当前仅选中推荐片区中心，请先在顶部补录门牌与卸货入口后再锁团。']);
+  if(mine?.overCap)alerts.push(['err','本店应付 '+ce.fenText(mine.totalFen)+' 超出预算上限 '+ce.fenText(mine.capFen)+'（超 '+ce.fenText(mine.totalFen-mine.capFen)+'），已暂停锁团。建议再补 '+(bill.nextTier?(bill.nextTier.minQty-bill.totalQty)+' 箱降档':'箱数')+'或切换报价。']);
+  if(mine?.moreExpensive)alerts.push(['warn','本店到手价高于单采基线 '+ce.fenText(mine.totalFen-mine.baselineFen)+'，确认前须勾选明确接受。']);
+  if(!sched.ok)alerts.push(['err','排线未通过：'+sched.issues.map(i=>i.text).join('；')]);
+  const streetScore=ce.calcStreetScore(state.streetChecks);
+  if(streetScore.veto)alerts.push(['err','街道风险卡显示本店卸货或货车通行受阻，本车型不可送。']);
+  if(Date.now()>=q.validUntil)alerts.push(['err','当前供应商报价已过期，请刷新报价后再确认锁团。']);
+  $('corridorBillAlerts').innerHTML=alerts.map(([cls,txt])=>'<div class="corridorAlert '+cls+'" style="margin:0">'+esc(txt)+'</div>').join('');
+  // Quote list
+  $('corridorQuoteList').innerHTML=c.quotes.map(qt=>{
+   const b=ce.calcBill(c,qt),on=qt.id===q.id;
+   const freeStock=state.ledger.available(qt.warehouseId,c.status==='locked'?c.id:'');
+   return '<button type="button" class="quoteCard" data-qid="'+qt.id+'" aria-pressed="'+on+'">'+
+    '<div class="flex between"><strong>'+esc(qt.supplier)+'</strong><span class="tag '+(on?'good':'')+'">'+(b.reachedMin&&b.mine?ce.fenText(b.mine.totalFen):'待成团')+'</span></div>'+
+    '<small>'+qt.tiers.map(t=>t.minQty+'箱起'+ce.fenText(t.unitFen)).join(' · ')+' · 整车 '+ce.fenText(qt.truckFeeFen)+' · 余库 '+freeStock+' 箱</small></button>'
+  }).join('');
+  if(document.activeElement!==$('corridorTruckFee'))$('corridorTruckFee').value=(q.truckFeeFen/100);
+  if(document.activeElement!==$('corridorExtraFee'))$('corridorExtraFee').value=((myMember(c)?.extraFeeFen||0)/100);
+  // Breakdown lines
+  if(mine&&bill.reachedMin){
+   const confirmedCount=c.members.filter(m=>m.active&&c.confirmations[m.id]===c.version).length;
+   $('corridorBillBreakdown').innerHTML=
+    '<div class="billLine"><span>本店货款（'+mine.qty+' 箱 × '+ce.fenText(mine.unitFen)+'）</span><b>'+ce.fenText(mine.goodsFen)+'</b></div>'+
+    '<div class="billLine"><span>共享运费（'+(bill.splitMode==='qty'?'按箱占比':'按 '+bill.storeCount+' 店均摊')+(mine.gotBonusCent?' · 含+1分余分':'')+'）</span><b>'+ce.fenText(mine.freightFen)+'</b></div>'+
+    (mine.extraFen?'<div class="billLine"><span>本店专属附加费</span><b>'+ce.fenText(mine.extraFen)+'</b></div>':'')+
+    '<div class="billLine total"><span>本店应付总额</span><b>'+ce.fenText(mine.totalFen)+'</b></div>'+
+    '<div class="billLine"><span>全团到手总计（运费校验 '+(bill.freightBalanced?'✓ 精确平衡':'异常')+'）</span><span>'+ce.fenText(bill.groupTotalFen)+'</span></div>'+
+    '<div class="billLine"><span>本版确认进度（v'+c.version+'）</span><span>'+confirmedCount+' / '+bill.storeCount+' 店已确认</span></div>'+
+    (mine.moreExpensive?'<label class="inlineToggle" style="margin-top:.35rem"><input type="checkbox" id="acceptHigherPrice" '+(c.moreExpensiveAccepted?'checked':'')+'>我已知悉高于单采基线并确认接受本版价格</label>':'');
+   if($('acceptHigherPrice'))$('acceptHigherPrice').onchange=e=>{c.moreExpensiveAccepted=e.target.checked;renderBillPanel(c,bill,sched)}
+  }else{
+   $('corridorBillBreakdown').innerHTML='<p class="hint" style="margin:0">满足最低 '+bill.minStores+' 店且 '+bill.minQty+' 箱后，系统按分精确生成本店账单与余分分配明细。</p>'
+  }
+  // Action buttons by lifecycle stage
+  const btns=$('corridorActionButtons');
+  const activeIds=c.members.filter(m=>m.active).map(m=>m.id);
+  const myConfirmed=mine&&c.confirmations[mine.id]===c.version;
+  const allConfirmed=activeIds.length>0&&activeIds.every(id=>c.confirmations[id]===c.version);
+  const canConfirm=bill.reachedMin&&sched.ok&&!mine?.overCap&&!state.store.needsEntrance&&!streetScore.veto&&Date.now()<q.validUntil&&(!mine?.moreExpensive||c.moreExpensiveAccepted);
+  if(c.status==='cancelled'){
+   btns.innerHTML='<button type="button" class="primary" id="btnReopenCorridor">重新开团询价</button>';
+   $('btnReopenCorridor').onclick=()=>{c.status='recruiting';c.confirmations={};c.version++;c.versionReason='';renderAll()}
+  }else if(c.status==='completed'){
+   btns.innerHTML='<button type="button" class="primary" id="btnCloneNextWeek">复制本次需求发起下周新团</button>';
+   $('btnCloneNextWeek').onclick=()=>cloneCorridorNextWeek(c)
+  }else if(c.status==='delivering'){
+   btns.innerHTML='<button type="button" class="primary" id="btnReceipt">登记到店签收 / 异常</button>';
+   $('btnReceipt').onclick=()=>openReceiptDialog(c,bill)
+  }else if(c.status==='locked'){
+   btns.innerHTML='<button type="button" class="primary" id="btnDispatch">发车演练（模拟配送）</button><button type="button" id="btnCancelLock">取消锁团释放库存</button>';
+   $('btnDispatch').onclick=()=>{
+    c.status='delivering';
+    toast(sched.liveDispatchAllowed?'已发车进入配送中':'已进入模拟配送演练（未核货车限行，非正式发车）');
+    renderAll()
+   };
+   $('btnCancelLock').onclick=()=>{
+    const rel=state.ledger.release({corridorId:c.id,idempotencyKey:'cancel-'+c.id+'-v'+c.version});
+    c.status='cancelled';c.confirmations={};
+    toast(rel.message);renderAll()
+   }
+  }else{
+   let html='';
+   if(!myConfirmed){
+    html+='<button type="button" class="primary" id="btnConfirmMine" '+(canConfirm?'':'disabled')+'>确认本版账单 (v'+c.version+')</button>'
+   }else if(!allConfirmed){
+    html+='<button type="button" class="primary" id="btnConfirmOthers">模拟其余同路店确认</button>'
+   }else{
+    html+='<button type="button" class="primary" id="btnLockCorridor" '+(canConfirm?'':'disabled')+'>供应商接单并锁团</button>'
+   }
+   btns.innerHTML=html;
+   if($('btnConfirmMine'))$('btnConfirmMine').onclick=()=>{
+    c.confirmations[mine.id]=c.version;c.status='confirming';c.versionReason='';
+    toast('本店已确认 v'+c.version+' 账单，等待其余同路店确认。');renderAll()
+   };
+   if($('btnConfirmOthers'))$('btnConfirmOthers').onclick=()=>{
+    for(const id of activeIds)c.confirmations[id]=c.version;
+    c.status='confirming';
+    toast('全团 '+activeIds.length+' 店均已确认 v'+c.version+'，可由供应商锁货接单。');renderAll()
+   };
+   if($('btnLockCorridor'))$('btnLockCorridor').onclick=()=>{
+    const res=state.ledger.reserve({warehouseId:q.warehouseId,corridorId:c.id,version:c.version,qty:bill.totalQty,idempotencyKey:'lock-'+c.id+'-v'+c.version,expiresAt:q.validUntil});
+    if(!res.ok){c.status='quoting';toast(res.message);renderAll();return}
+    c.status='locked';toast('锁团成功！'+res.message);renderAll()
+   }
+  }
+ }
+ function openAllStoreBillsDialog(){
+  const c=activeCorridor(),q=activeQuote(c),bill=ce.calcBill(c,q);
+  if(!bill.reachedMin){toast('当前尚未达到成团门槛，暂不生成分摊账单。');return}
+  dialog('全团逐店账单与余分校验 · v'+c.version,
+   '<div class="stack"><p class="hint">金额统一按分计算。'+(bill.splitMode==='qty'?'按各店箱数占比分摊共享运费':'按 '+bill.storeCount+' 家参与店均摊共享运费')+'，余分 '+bill.remainderFen+' 分按小数余数从大到小、相同按固定门店编号 A→H 升序补 1 分。隐私边界：其他门店单采底价仅本店可见。</p>'+
+   '<div class="corridorTableWrap"><table><thead><tr><th>门店</th><th>箱数</th><th>货款</th><th>共享运费</th><th>附加费</th><th>到手合计</th><th>备注</th></tr></thead><tbody>'+
+   bill.rows.map(r=>'<tr class="'+(r.mine?'isMine':'')+'"><td><b>'+esc(r.name)+'</b></td><td>'+r.qty+' 箱</td><td>'+ce.fenText(r.goodsFen)+'</td><td>'+ce.fenText(r.freightFen)+(r.gotBonusCent?' (+1分)':'')+'</td><td>'+ce.fenText(r.extraFen)+'</td><td><b>'+ce.fenText(r.totalFen)+'</b></td><td>'+(r.mine?(r.overCap?'超预算':'本店'):'已隐藏底价')+'</td></tr>').join('')+
+   '</tbody></table></div>'+
+   '<div class="box"><b>校验汇总：</b>货款合计 '+ce.fenText(bill.goodsTotalFen)+' + 共享运费合计 '+ce.fenText(bill.freightSumFen)+'（目标 '+ce.fenText(bill.feeFen)+'，'+(bill.freightBalanced?'零误差平衡':'不平衡')+'）= 全团总计 <b>'+ce.fenText(bill.groupTotalFen)+'</b>。</div></div>')
+ }
+ function openSupplierQuoteDialog(){
+  const c=activeCorridor(),q=activeQuote(c);
+  const t1=q.tiers[0]||{minQty:18,unitFen:7800},t2=q.tiers[1]||{minQty:24,unitFen:7200};
+  dialog('供应商报价与车辆条件 · '+q.supplier,
+   '<form id="supplierQuoteForm" class="stack">'+
+   '<p class="hint">修改阶梯价、起订门槛、整车运费、可供库存或车型载重/温区后，版本自动递增且原有门店确认失效。</p>'+
+   '<div class="cols"><label>最低店数<input id="sqMinStores" type="number" min="1" max="20" value="'+q.minStores+'" required></label><label>最低起订箱数<input id="sqMinQty" type="number" min="1" max="500" value="'+q.minQty+'" required></label></div>'+
+   '<div class="cols"><label>第一档单价（元/箱）<input id="sqT1Price" type="number" min="1" max="9999" step="0.01" value="'+(t1.unitFen/100)+'" required></label><label>优惠档门槛（箱）<input id="sqT2Qty" type="number" min="1" max="500" value="'+t2.minQty+'" required></label></div>'+
+   '<div class="cols"><label>优惠档单价（元/箱）<input id="sqT2Price" type="number" min="1" max="9999" step="0.01" value="'+(t2.unitFen/100)+'" required></label><label>整车配送费（元）<input id="sqTruckFee" type="number" min="0" max="99999" step="0.01" value="'+(q.truckFeeFen/100)+'" required></label></div>'+
+   '<div class="cols"><label>仓库可供库存（箱）<input id="sqStock" type="number" min="0" max="1000" value="'+state.ledger.available(q.warehouseId,c.status==='locked'?c.id:'')+'" required></label><label>车辆核定载重（kg）<input id="sqPayload" type="number" min="50" max="20000" value="'+q.truckSpec.payloadKg+'" required></label></div>'+
+   '<div class="cols"><label>车辆温区<select id="sqTemp"><option value="冷藏 2–6°C">冷藏 2–6°C</option><option value="常温防压">常温防压</option><option value="冷冻 -18°C">冷冻 -18°C</option></select></label><label>报价状态<select id="sqValid"><option value="valid">有效期内</option><option value="expired">模拟报价已过期</option></select></label></div>'+
+   '<label class="check"><input id="sqIncludesCold" type="checkbox" '+(q.includesColdFee?'checked':'')+'>整车运费已包含常规停靠与冷链费（不重复加收）</label>'+
+   '<button class="primary" type="submit">保存报价并重新核算</button></form>');
+  $('sqTemp').value=q.truckSpec.tempZone;
+  $('sqValid').value=Date.now()>=q.validUntil?'expired':'valid';
+  $('supplierQuoteForm').onsubmit=e=>{
+   e.preventDefault();
+   q.minStores=+$('sqMinStores').value;q.minQty=+$('sqMinQty').value;
+   q.tiers=[{minQty:q.minQty,unitFen:Math.round(+$('sqT1Price').value*100)},{minQty:+$('sqT2Qty').value,unitFen:Math.round(+$('sqT2Price').value*100)}].sort((a,b)=>a.minQty-b.minQty);
+   q.truckFeeFen=Math.round(+$('sqTruckFee').value*100);
+   q.truckSpec.payloadKg=+$('sqPayload').value;
+   q.truckSpec.tempZone=$('sqTemp').value;
+   q.includesColdFee=$('sqIncludesCold').checked;
+   q.validUntil=$('sqValid').value==='expired'?Date.now()-60000:Date.now()+4*3600000;
+   state.ledger.setStock(q.warehouseId,+$('sqStock').value);
+   bumpVersion(c,'供应商更新了报价或车型参数');
+   $('modal').close();renderAll()
+  }
+ }
+ function openNewCorridorDialog(){
+  dialog('发起走廊新团（发布前隐私预览）',
+   '<form id="newCorridorForm" class="stack">'+
+   '<div class="cols"><label>走廊名称<input id="ncName" required maxlength="36" value="天河晚班鲜奶走廊 · 新团"></label><label>采购品类<select id="ncSku"><option value="milk">冷藏牛奶 · 1L×12盒/箱</option><option value="cup">标准杯具 · 500ml×1000套/箱</option><option value="fresh">生鲜果蔬 · 标准周转筐</option></select></label></div>'+
+   '<div class="cols"><label>本店报量（箱）<input id="ncQty" type="number" min="1" max="50" value="4" required></label><label>最高可接受总价（元）<input id="ncCap" type="number" min="0" max="99999" value="320" required></label></div>'+
+   '<div class="cols"><label>单采基线（元，选填）<input id="ncBase" type="number" min="0" max="99999" value="368"></label><label>运费分摊方式<select id="ncSplit"><option value="equal">按不同门店均摊</option><option value="qty">按箱数占比分摊</option></select></label></div>'+
+   '<div class="box" id="ncPreview"></div>'+
+   '<button class="primary" type="submit">确认发起走廊新团</button></form>');
+  function syncPrev(){
+   $('ncPreview').innerHTML='<b>对外可见内容预览：</b>商品 '+esc($('ncSku').selectedOptions[0].textContent)+' · 本店报量 '+$('ncQty').value+' 箱 · 区域 '+esc(state.store.address.slice(0,12))+' 一带。<small style="display:block;margin-top:4px">隐私保护：预算上限（¥'+$('ncCap').value+'）与单采基线仅本店可见，不向其他门店或供应商暴露。</small>'
+  }
+  syncPrev();$('newCorridorForm').oninput=syncPrev;
+  $('newCorridorForm').onsubmit=e=>{
+   e.preventDefault();
+   const sku=$('ncSku').value,qty=+$('ncQty').value,cap=Math.round(+$('ncCap').value*100);
+   const baseVal=$('ncBase').value===''?null:Math.round(+$('ncBase').value*100);
+   const id='C0'+(state.corridors.length+1);
+   const isCup=sku==='cup';
+   state.corridors.unshift({
+    id,code:'#'+id,tone:'#1f5ca8',name:$('ncName').value.trim(),
+    sku,skuName:skuLabels[sku]||sku,packSpec:isCup?'500ml×1000套/箱':'1L×12盒/箱',tempZone:isCup?'常温防压':'冷藏 2–6°C',
+    boxKg:isCup?9.5:12.6,boxM3:isCup?0.095:0.018,maxTransitMin:120,
+    cutoffText:'今日 18:00 截单 · 次日 07:00 发车',
+    depot:{id:'DEPOT',name:'天河冷链批仓 A',p:[113.301,23.140],xy:[50,167]},
+    splitMode:$('ncSplit').value,status:'recruiting',version:1,confirmations:{},versionReason:'',
+    activeQuoteId:'QN1',
+    quotes:[{
+     id:'QN1',warehouseId:'wh-th-cold',supplier:isCup?'云杉餐饮包材中心仓':'天河冷链批仓 A',truckLabel:'标准城配车',
+     minStores:3,minQty:10,stock:40,truckFeeFen:9000,includesStopFee:true,includesColdFee:!isCup,taxIncluded:true,
+     validUntil:Date.now()+6*3600000,departMin:420,
+     tiers:isCup?[{minQty:10,unitFen:11800},{minQty:16,unitFen:10800}]:[{minQty:10,unitFen:7800},{minQty:16,unitFen:7200}],
+     truckSpec:{payloadKg:1200,volumeM3:4.2,tempZone:isCup?'常温防压':'冷藏 2–6°C',truckVerified:false},
+     returnLeg:{km:6.0,min:17}
+    }],
+    members:[
+     {id:'A',name:'A 店 · 周边同路店 1',qty:4,active:true,authorized:true,mine:false,p:[113.318,23.140],xy:[175,167],legKm:2.4,legMin:8,winStart:435,winEnd:460,unloadMin:4,baselineFen:baseVal,capFen:null,extraFeeFen:0},
+     {id:'B',name:'B 店 · 周边同路店 2',qty:4,active:true,authorized:true,mine:false,p:[113.323,23.136],xy:[290,117],legKm:1.1,legMin:4,winStart:445,winEnd:470,unloadMin:4,baselineFen:baseVal,capFen:null,extraFeeFen:0},
+     {id:'D',name:state.store.name,qty,active:true,authorized:true,mine:true,p:state.store.p.slice(),xy:[420,117],legKm:1.2,legMin:5,winStart:450,winEnd:480,unloadMin:4,baselineFen:baseVal,capFen:cap,extraFeeFen:0}
+    ],
+    candidates:[{id:'X',name:'隔河候补门店',lineKm:0.5,detourKm:4.6,detourDriveMin:15,unloadMin:4,waitMin:0,authorized:true,sku,packSpec:isCup?'500ml×1000套/箱':'1L×12盒/箱',tempZone:isCup?'常温防压':'冷藏 2–6°C',causesLate:true,p:[113.328,23.149],xy:[380,29]}],
+    receipt:null
+   });
+   state.activeCorridorId=id;state.selectedNodeId='D';
+   $('modal').close();toast('已发起新走廊团 '+id);renderAll()
+  }
+ }
+ function openReceiptDialog(c,bill){
+  const mine=bill.mine;
+  dialog('到店签收与异常登记 · '+c.code,
+   '<form id="receiptForm" class="stack">'+
+   '<p class="hint">仅当实收足量、准时且无温区异常时计入“按时收齐且降本”成果；异常站点单列登记，不自动标为正常签收。</p>'+
+   '<div class="cols"><label>实收箱数（应交 '+mine.qty+' 箱）<input id="rcQty" type="number" min="0" max="99" value="'+mine.qty+'" required></label><label>实际送达时间<input id="rcTime" value="07:42" required maxlength="10"></label></div>'+
+   '<label>签收状态<select id="rcIssue"><option value="ok">按时足量签收（无异常）</option><option value="late">迟到（超关窗时间）</option><option value="short">短装 / 缺货</option><option value="temp">温区异常 / 破损</option></select></label>'+
+   '<button class="primary" type="submit">提交签收记录</button></form>');
+  $('receiptForm').onsubmit=e=>{
+   e.preventDefault();
+   const issue=$('rcIssue').value,got=+$('rcQty').value;
+   c.receipt={qty:got,time:$('rcTime').value.trim(),issue};
+   c.status='completed';
+   $('modal').close();
+   toast(issue==='ok'&&got>=mine.qty?'已正常签收！可一键复制需求发起下周新团。':'已登记到店异常（'+$('rcIssue').selectedOptions[0].textContent+'），未计入正常签收率。');
+   renderAll()
+  }
+ }
+ function cloneCorridorNextWeek(c){
+  const clone=JSON.parse(JSON.stringify(c));
+  clone.id='C0'+(state.corridors.length+1);
+  clone.code='#'+clone.id;
+  clone.name=c.name.replace(/（下周续团）$/,'')+'（下周续团）';
+  clone.status='recruiting';clone.version=1;clone.confirmations={};clone.versionReason='';clone.receipt=null;
+  state.corridors.unshift(clone);state.activeCorridorId=clone.id;
+  toast('已复制上期需求，生成下周新团 '+clone.code+'，需重新询价与排线。');renderAll()
+ }
+ function openInventoryRaceDialog(){
+  const sim=ce.createLedger({'WH_LAST':28});
+  const logs=[];
+  function drawRace(){
+   dialog('跨团库存预留防超卖演练（T08）',
+    '<div class="stack"><p class="hint">仓库 WH_LAST 初始剩余 <b>28 箱</b>。两个团同时争抢最后一批库存（A 团需 24 箱，B 团需 12 箱），并验证幂等重复提交、过期报价拦截与取消单次释放。</p>'+
+    '<div class="box"><b>当前仓库可用库存：</b>'+sim.available('WH_LAST')+' / 28 箱</div>'+
+    '<div class="flex"><button type="button" class="primary" id="raceRunA">1. A 团锁 24 箱</button><button type="button" id="raceRunB">2. B 团争抢 12 箱</button><button type="button" id="raceExpired">3. 过期报价尝试锁</button><button type="button" id="raceCancelA">4. A 团取消（连点验幂等）</button></div>'+
+    '<div class="corridorModalList">'+(logs.length?logs.map(l=>'<div class="corridorModalItem"><small>'+esc(l)+'</small></div>').join(''):'<p class="hint">点击上方按钮逐步验证跨团库存台账。</p>')+'</div></div>');
+   $('raceRunA').onclick=()=>{const r=sim.reserve({warehouseId:'WH_LAST',corridorId:'A',version:1,qty:24,idempotencyKey:'k-A-1',expiresAt:Date.now()+60000});logs.unshift('['+(r.ok?'成功':'拦截')+'] A 团锁 24 箱：'+r.message);drawRace()};
+   $('raceRunB').onclick=()=>{const r=sim.reserve({warehouseId:'WH_LAST',corridorId:'B',version:1,qty:12,idempotencyKey:'k-B-1',expiresAt:Date.now()+60000});logs.unshift('['+(r.ok?'成功':'拦截')+'] B 团争抢 12 箱：'+r.message);drawRace()};
+   $('raceExpired').onclick=()=>{const r=sim.reserve({warehouseId:'WH_LAST',corridorId:'C',version:1,qty:6,idempotencyKey:'k-C-exp',expiresAt:Date.now()-1000});logs.unshift('['+(r.ok?'成功':'拦截')+'] C 团过期报价：'+r.message);drawRace()};
+   $('raceCancelA').onclick=()=>{const r=sim.release({corridorId:'A',idempotencyKey:'rel-A-'+(logs.length+1)});logs.unshift('[释放] A 团取消：'+r.message);drawRace()}
+  }
+  drawRace()
+ }
+ function toggleMember(id){
+  const c=activeCorridor(),m=c.members.find(x=>x.id===id);
+  if(!m)return;
+  if(m.mine){state.selectedNodeId=m.id;renderAll();return}
+  m.active=!m.active;
+  bumpVersion(c,m.name+(m.active?' 重新加入':' 退出本团'));
+  state.selectedNodeId=m.id;renderAll()
+ }
+ function renderAll(){
+  const c=activeCorridor(),q=activeQuote(c),bill=ce.calcBill(c,q),sched=buildSched(c);
+  renderStoreBar();
+  renderProbeBar();
+  renderCorridorList();
+  renderLeftControls(c,bill);
+  renderMap();
+  renderSubPanel(c,bill,sched);
+  renderBillPanel(c,bill,sched)
+ }
+ // Event bindings (all scoped inside #pool)
+ $('poolModeSwitch').onclick=e=>{
+  const b=e.target.closest('[data-pool-mode]');if(!b)return;
+  state.poolMode=b.dataset.poolMode;syncPoolMode()
+ };
+ $('corridorChangeStore').onclick=openStorePicker;
+ $('probeSku').onchange=e=>{state.probeSku=e.target.value;runProbe()};
+ document.querySelectorAll('[data-probe-km]').forEach(b=>b.onclick=()=>{state.probeRadiusKm=+b.dataset.probeKm;runProbe()});
+ $('runSupplyProbe').onclick=()=>runProbe(false);
+ $('findCorridorPeers').onclick=()=>{
+  const match=state.corridors.find(c=>c.sku===state.probeSku)||state.corridors[0];
+  state.activeCorridorId=match.id;state.zoomTier='district';renderAll();
+  toast('已定位到匹配品类的同路走廊：'+match.name)
+ };
+ $('newCorridorBtn').onclick=openNewCorridorDialog;
+ $('probeCounters').onclick=e=>{const b=e.target.closest('[data-probe-tier]');if(b)openProbeList(b.dataset.probeTier)};
+ $('probeOutRadiusBtn').onclick=()=>openProbeList('out');
+ $('probeFaultBtn').onclick=()=>{
+  state.probeFaultMode=state.probeFaultMode==='none'?'partial':state.probeFaultMode==='partial'?'all':'none';
+  runProbe(true)
+ };
+ $('corridorList').onclick=e=>{
+  const b=e.target.closest('[data-cid]');if(!b)return;
+  state.activeCorridorId=b.dataset.cid;state.selectedNodeId=myMember(activeCorridor())?.id||'D';
+  state.probeSku=activeCorridor().sku;runProbe(true);renderAll()
+ };
+ $('corridorQuickN').onclick=e=>{
+  const b=e.target.closest('[data-corridor-n]');if(!b)return;
+  const n=+b.dataset.corridorN,c=activeCorridor();
+  c.members.forEach((m,i)=>{m.active=i<n});
+  bumpVersion(c,'参与店数调整为 '+n+' 家');renderAll()
+ };
+ $('corridorResetDemo').onclick=()=>{
+  state.corridors=makeInitialCorridors();state.activeCorridorId='C01';
+  state.includeReturn=false;state.delayTest=false;state.selectedNodeId='D';
+  state.probeSku='milk';state.probeRadiusKm=5;state.probeFaultMode='none';
+  state.ledger=ce.createLedger({'wh-th-cold':30,'wh-zj-milk':48,'wh-th-pack1':120,'wh-th-pack2':80});
+  runProbe(true);renderAll();toast('已恢复 8 店牛奶集采演练示例')
+ };
+ const setMyQty=val=>{
+  const c=activeCorridor(),mine=myMember(c);if(!mine)return;
+  const n=Math.max(0,Math.min(50,Math.round(val)));
+  if(mine.qty===n)return;
+  mine.qty=n;mine.active=n>0;
+  bumpVersion(c,'本店报量调整为 '+n+' 箱');runProbe(true);renderAll()
+ };
+ $('myQtyMinus').onclick=()=>setMyQty((myMember(activeCorridor())?.qty||0)-1);
+ $('myQtyPlus').onclick=()=>setMyQty((myMember(activeCorridor())?.qty||0)+1);
+ $('myQtyInput').oninput=e=>{if(e.target.value!==''&&e.target.validity.valid)setMyQty(+e.target.value)};
+ $('myCapInput').oninput=e=>{
+  const c=activeCorridor(),mine=myMember(c);if(!mine)return;
+  mine.capFen=e.target.value===''?null:Math.round(+e.target.value*100);renderAll()
+ };
+ $('myBaselineInput').oninput=e=>{
+  const c=activeCorridor(),mine=myMember(c);if(!mine)return;
+  mine.baselineFen=e.target.value===''?null:Math.round(+e.target.value*100);renderAll()
+ };
+ $('corridorSplitMode').onchange=e=>{
+  const c=activeCorridor();c.splitMode=e.target.value;
+  bumpVersion(c,'共享运费分摊方式调整为'+(c.splitMode==='qty'?'按箱数占比':'按不同门店均摊'));renderAll()
+ };
+ $('corridorMemberList').onclick=e=>{
+  const b=e.target.closest('[data-toggle-member]');if(b)toggleMember(b.dataset.toggleMember)
+ };
+ $('corridorZoomTabs').onclick=e=>{
+  const b=e.target.closest('[data-zoom-tier]');if(!b)return;
+  state.zoomTier=b.dataset.zoomTier;
+  if(state.mapEngine==='amap'&&cMap)cMap.setZoom(state.zoomTier==='city'?11:state.zoomTier==='street'?16.5:13.8,true);
+  renderAll()
+ };
+ $('corridorRangePills').onclick=e=>{
+  const b=e.target.closest('[data-view-km]');if(!b)return;
+  state.viewKm=+b.dataset.viewKm;
+  if(state.mapEngine==='amap'&&cMap)cMap.setZoom(state.viewKm===1?15.2:state.viewKm===3?13.8:12.8,true);
+  renderMap()
+ };
+ $('corridorMapEngine').onclick=e=>{
+  const b=e.target.closest('[data-map-engine]');if(!b)return;
+  state.mapEngine=b.dataset.mapEngine;cMapErr='';renderMap()
+ };
+ $('corridorSubTabs').onclick=e=>{
+  const b=e.target.closest('[data-subtab]');if(!b)return;
+  state.subTab=b.dataset.subtab;renderAll()
+ };
+ $('toggleReturnLeg').onchange=e=>{state.includeReturn=e.target.checked;renderAll()};
+ $('toggleDelayTest').onchange=e=>{state.delayTest=e.target.checked;renderAll()};
+ $('corridorQuoteList').onclick=e=>{
+  const b=e.target.closest('[data-qid]');if(!b)return;
+  const c=activeCorridor();if(c.activeQuoteId===b.dataset.qid)return;
+  c.activeQuoteId=b.dataset.qid;
+  bumpVersion(c,'切换供应商报价方案');renderAll()
+ };
+ $('corridorTruckFee').oninput=e=>{
+  if(e.target.value===''||!e.target.validity.valid)return;
+  const c=activeCorridor(),q=activeQuote(c);
+  q.truckFeeFen=Math.round(+e.target.value*100);
+  bumpVersion(c,'调整整车配送费');renderAll()
+ };
+ $('corridorExtraFee').oninput=e=>{
+  if(e.target.value===''||!e.target.validity.valid)return;
+  const c=activeCorridor(),mine=myMember(c);if(!mine)return;
+  mine.extraFeeFen=Math.round(+e.target.value*100);
+  bumpVersion(c,'调整本店专属附加费');renderAll()
+ };
+ $('openSupplierQuote').onclick=openSupplierQuoteDialog;
+ $('openAllStoreBills').onclick=openAllStoreBillsDialog;
+ $('openInventoryRace').onclick=openInventoryRaceDialog;
+ $('mobJumpBill').onclick=()=>$('corridorBillAnchor').scrollIntoView({block:'start',behavior:'smooth'});
+
+ let initialized=false;
+ return {
+  enter(){
+   syncPoolMode();
+   if(!initialized){initialized=true;runProbe(true)}
+   renderAll()
+  },
+  leave(){}
+ }
+}
 const scene=createSiteScene();
 const tripHall=createHall();
+const corridorWorkbench=createCorridorWorkbench();
 reset();openView(location.hash.slice(1));
 setInterval(()=>{if(current==='find'&&!$('modal').open&&!$('results').contains(document.activeElement)&&!$('routeStatus')?.textContent)render()},60000);

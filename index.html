@@ -140,24 +140,269 @@
 <p class="hint">月净额按销售毛利减去租金和补货费计算。未计入装卸等待、实际客流差异与签约附加费，签约前请实地核验。</p>
 </section></div>
 <section id="pool" class="wrap workspace" hidden>
-<div class="intro flex between"><div class="title"><h1>拼单需求大厅</h1><p id="hallIntro">查看顺路的取送路线，算好送达时间再决定是否拼单。</p></div><button class="primary" id="newTrip">＋ 发布需求</button></div>
-<div class="flex between poolBar"><div id="hallFilters" class="flex" role="group" aria-label="需求分类"><button data-view="open" aria-pressed="true">可加入</button><button data-view="mine" aria-pressed="false">我的拼单</button><button data-view="demo" aria-pressed="false">体验示例</button></div>
-<div class="flex hallTools"><input id="hallSearch" type="search" maxlength="45" placeholder="搜原料或取送地点" aria-label="搜原料或取送地点"><button id="refreshTrips">刷新</button></div></div>
-<div class="flex between hallMeta"><span id="hallMsg" role="status"></span><span>截止即开始装货 · 北京时间</span></div>
-<div id="tripList"></div>
+<div class="corridorTop flex between">
+ <div class="title">
+  <h1>顺路拼单</h1>
+  <p id="poolLead">门店定好位置后，先查附近谁能送，再和同路门店拼阶梯价、算清含运费到手价。</p>
+ </div>
+ <div class="corridorTopRight flex">
+  <div id="poolModeSwitch" class="modeSwitch" role="group" aria-label="拼单模式切换">
+   <button type="button" data-pool-mode="corridor" aria-pressed="true">走廊集采</button>
+   <button type="button" data-pool-mode="trip" aria-pressed="false">临时取送大厅</button>
+  </div>
+  <div id="corridorStorePill" class="storePill">
+   <div>
+    <small id="corridorStoreMeta">当前收货门店</small>
+    <b id="corridorStoreTitle">D 店 · 体育西咖啡馆</b>
+   </div>
+   <button type="button" class="mini" id="corridorChangeStore">切换门店</button>
+  </div>
+ </div>
+</div>
+
+<div id="corridorWorkspace">
+ <section class="panel probeStrip" aria-label="第一步：附近供应商一键探测与计数">
+  <div class="probeControls flex">
+   <div class="probeField">
+    <span class="stepNum">1</span>
+    <label for="probeSku">采购品类
+     <select id="probeSku">
+      <option value="milk">冷藏牛奶 · 1L×12盒/箱</option>
+      <option value="cup">标准杯具 · 500ml×1000个/箱</option>
+      <option value="fresh">生鲜果蔬 · 批仓直配</option>
+      <option value="frozen">冻品冷链 · -18°C 配送</option>
+     </select>
+    </label>
+   </div>
+   <div class="probeRadius" role="group" aria-label="探测半径">
+    <span>半径</span>
+    <button type="button" data-probe-km="3" aria-pressed="false">3 km</button>
+    <button type="button" data-probe-km="5" aria-pressed="true">5 km</button>
+    <button type="button" data-probe-km="10" aria-pressed="false">10 km</button>
+    <button type="button" data-probe-km="15" aria-pressed="false">15 km</button>
+   </div>
+   <button type="button" class="primary" id="runSupplyProbe">探测附近供应商</button>
+   <button type="button" id="findCorridorPeers">找同路门店</button>
+   <button type="button" id="newCorridorBtn">＋ 发起走廊新团</button>
+  </div>
+  <div class="probeBottom flex between">
+   <div class="probeCounters" id="probeCounters" role="group" aria-label="供应商三层计数，点击查看名单">
+    <button type="button" class="countChip" data-probe-tier="leads"><small>周边线索</small><strong id="cntLeads">—</strong><span>点开核对名单</span></button>
+    <button type="button" class="countChip" data-probe-tier="deliverable"><small>确认可配送</small><strong id="cntDeliverable">—</strong><span>围栏与班次已核</span></button>
+    <button type="button" class="countChip hot" data-probe-tier="quotable"><small>本次可报价</small><strong id="cntQuotable">—</strong><span>含库存与门槛</span></button>
+   </div>
+   <div class="probeMeta">
+    <span id="probeStatus" role="status">点击“探测附近供应商”核对当前收货入口周边供应。</span>
+    <div class="probeExtras flex">
+     <button type="button" class="mini" id="probeOutRadiusBtn" hidden>圈外可送补充</button>
+     <button type="button" class="mini" id="probeFaultBtn" title="演示部分品类超时或失败的提示边界">容错演练</button>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <div id="storeEntranceBanner" class="corridorAlert warn" role="status" hidden></div>
+
+ <div class="corridorGrid">
+  <aside class="corridorLeft stack" aria-label="候选走廊与本店报量">
+   <section class="panel pad stack">
+    <div class="flex between">
+     <h2><span class="stepNum">2</span> 选同路走廊</h2>
+     <span class="hint" id="corridorCountHint">单仓单车 · 3～10 店</span>
+    </div>
+    <div id="corridorList" class="corridorCards"></div>
+   </section>
+
+   <section class="panel pad stack" id="corridorMineCard">
+    <div class="flex between">
+     <h2>本店报量与预算底线</h2>
+     <button type="button" class="mini" id="corridorResetDemo">恢复 8 店示例</button>
+    </div>
+    <div class="quickStoreCount">
+     <span>快速演练参与店数</span>
+     <div class="countBtns" id="corridorQuickN" role="group" aria-label="切换参与店数">
+      <button type="button" data-corridor-n="8" aria-pressed="true">8 店</button>
+      <button type="button" data-corridor-n="7" aria-pressed="false">7 店</button>
+      <button type="button" data-corridor-n="6" aria-pressed="false">6 店</button>
+      <button type="button" data-corridor-n="5" aria-pressed="false">5 店</button>
+     </div>
+    </div>
+    <div class="myDemandGrid">
+     <label>本店报量（箱）
+      <div class="corridorStepper">
+       <button type="button" id="myQtyMinus" aria-label="减少箱数">−</button>
+       <input type="number" id="myQtyInput" min="0" max="50" step="1" value="3">
+       <button type="button" id="myQtyPlus" aria-label="增加箱数">＋</button>
+      </div>
+     </label>
+     <label>最高可接受总价（元）
+      <input type="number" id="myCapInput" min="0" max="99999" step="1" value="240" inputmode="decimal">
+     </label>
+     <label>单采基线含运费（元）
+      <input type="number" id="myBaselineInput" min="0" max="99999" step="0.01" value="276" placeholder="留空则待补" inputmode="decimal">
+     </label>
+     <label>共享运费分摊
+      <select id="corridorSplitMode">
+       <option value="equal">按店均摊</option>
+       <option value="qty">按箱占比</option>
+      </select>
+     </label>
+    </div>
+    <div class="corridorMembersHead flex between">
+     <h3>沿线门店开关</h3>
+     <span class="hint" id="corridorActiveSummary">8 店参与</span>
+    </div>
+    <div id="corridorMemberList" class="memberChips"></div>
+    <div id="corridorWaitlistBox" class="waitlistBox"></div>
+   </section>
+  </aside>
+
+  <section class="corridorCenter stack" aria-label="走廊地图与排线核验">
+   <div class="panel mapPanel">
+    <div class="mapToolbar flex between">
+     <div class="zoomTierTabs" id="corridorZoomTabs" role="group" aria-label="地图三级信息视角">
+      <button type="button" data-zoom-tier="city" aria-pressed="false">城市/区级</button>
+      <button type="button" data-zoom-tier="district" aria-pressed="true">商圈级</button>
+      <button type="button" data-zoom-tier="street" aria-pressed="false">街道级</button>
+     </div>
+     <div class="mapToolsRight flex">
+      <div class="rangePills" id="corridorRangePills" role="group" aria-label="中观范围缩放">
+       <button type="button" data-view-km="1" aria-pressed="false">1 km</button>
+       <button type="button" data-view-km="3" aria-pressed="true">3 km</button>
+       <button type="button" data-view-km="5" aria-pressed="false">5 km</button>
+      </div>
+      <div class="engineSwitch" id="corridorMapEngine" role="group" aria-label="地图底图切换">
+       <button type="button" data-map-engine="svg" aria-pressed="true">示意路网</button>
+       <button type="button" data-map-engine="amap" aria-pressed="false">高德实图</button>
+      </div>
+     </div>
+    </div>
+
+    <div id="corridorMapStage" class="corridorMapStage">
+     <div id="corridorSvgWrap" class="corridorSvgWrap"></div>
+     <div id="corridorAmapCanvas" class="corridorAmapCanvas" hidden></div>
+     <div id="corridorMapBadge" class="mapFloatBadge">商圈级 · 商圈与走廊视图</div>
+     <div id="corridorMapSource" class="mapFloatSource">模拟演练路线 · 仅供议价与排线核验</div>
+    </div>
+
+    <div id="corridorNodeInspector" class="nodeInspector flex between" role="status"></div>
+    <div class="corridorLegend flex" id="corridorLegend"></div>
+   </div>
+
+   <div class="panel pad stack">
+    <div class="detailTabs flex between">
+     <div class="subTabBar" id="corridorSubTabs" role="group" aria-label="排线与现场核验视图">
+      <button type="button" data-subtab="schedule" aria-pressed="true">逐站排线时间表</button>
+      <button type="button" data-subtab="street" aria-pressed="false">街道便利度风险卡</button>
+      <button type="button" data-subtab="detour" aria-pressed="false">同路与绕行反例</button>
+     </div>
+     <div class="subTabActions flex" id="corridorScheduleToggles">
+      <label class="inlineToggle"><input type="checkbox" id="toggleReturnLeg">含末店返仓段</label>
+      <label class="inlineToggle"><input type="checkbox" id="toggleDelayTest">模拟 G 站后延误 +7 分</label>
+     </div>
+    </div>
+    <div id="corridorSubPanel" aria-live="polite"></div>
+   </div>
+  </section>
+
+  <aside class="corridorRight stack" id="corridorBillAnchor" aria-label="本店到手价与履约确认">
+   <section class="panel pad stack billHeroCard">
+    <div class="flex between">
+     <h2><span class="stepNum">3</span> 本店到手价</h2>
+     <span id="corridorStateBadge" class="tag good">招募中</span>
+    </div>
+
+    <div id="corridorStageRail" class="stageRail" aria-label="订单状态流程"></div>
+
+    <div class="billKpiGrid" aria-live="polite">
+     <div class="kpiBox primaryKpi">
+      <small>本店含运费到手</small>
+      <strong id="kpiMyTotal">—</strong>
+      <span id="kpiPerBox">—</span>
+     </div>
+     <div class="kpiBox saveKpi">
+      <small>对比单采节省</small>
+      <strong id="kpiMySave">—</strong>
+      <span id="kpiSavePct">—</span>
+     </div>
+     <div class="kpiBox">
+      <small>预计卸完时间</small>
+      <strong id="kpiMyEta">—</strong>
+      <span id="kpiMyWindow">—</span>
+     </div>
+     <div class="kpiBox">
+      <small>全团报量与单价</small>
+      <strong id="kpiGroupQty">—</strong>
+      <span id="kpiUnitPrice">—</span>
+     </div>
+    </div>
+
+    <div class="tierProgressCard" id="tierProgressCard">
+     <div class="flex between">
+      <strong id="tierHeadline">—</strong>
+      <span class="hint" id="tierVersionTag">v1</span>
+     </div>
+     <div class="tierBar"><i id="tierBarFill" style="width:0%"></i></div>
+     <p class="hint" id="tierSubHint"></p>
+    </div>
+
+    <div id="corridorBillAlerts" class="stack" aria-live="polite"></div>
+
+    <div class="quoteSection stack">
+     <div class="flex between">
+      <h3>供应商阶梯报价</h3>
+      <button type="button" class="mini" id="openSupplierQuote">供应商报价台</button>
+     </div>
+     <div id="corridorQuoteList" class="quoteCards"></div>
+     <div class="feeQuickRow">
+      <label class="inlineFee">整车运费（元）<input id="corridorTruckFee" type="number" min="0" max="99999" step="0.01" value="120" inputmode="decimal"></label>
+      <label class="inlineFee">专属附加费（元）<input id="corridorExtraFee" type="number" min="0" max="9999" step="0.01" value="0" inputmode="decimal"></label>
+     </div>
+    </div>
+
+    <div class="billBreakdown" id="corridorBillBreakdown"></div>
+
+    <div class="corridorCtaStack stack">
+     <div class="flex corridorPrimaryBtns" id="corridorActionButtons"></div>
+     <div class="flex between corridorSecondaryBtns">
+      <button type="button" class="mini" id="openAllStoreBills">查看全团逐店分摊表</button>
+      <button type="button" class="mini" id="openInventoryRace">跨团库存防超卖演练</button>
+     </div>
+    </div>
+   </section>
+  </aside>
+ </div>
+
+ <div id="mobilePriceBar" class="mobilePriceBar">
+  <div>
+   <small id="mobPriceSub">本店含运费</small>
+   <strong id="mobPriceVal">—</strong>
+  </div>
+  <button type="button" class="primary" id="mobJumpBill">看本店到手价</button>
+ </div>
+</div>
+
+<div id="tripHallWorkspace" hidden>
+ <div class="intro flex between"><div class="title"><h2>临时取送大厅</h2><p id="hallIntro">查看顺路的取送路线，算好送达时间再决定是否拼单。</p></div><button class="primary" id="newTrip">＋ 发布需求</button></div>
+ <div class="flex between poolBar"><div id="hallFilters" class="flex" role="group" aria-label="需求分类"><button data-view="open" aria-pressed="true">可加入</button><button data-view="mine" aria-pressed="false">我的拼单</button><button data-view="demo" aria-pressed="false">体验示例</button></div>
+ <div class="flex hallTools"><input id="hallSearch" type="search" maxlength="45" placeholder="搜原料或取送地点" aria-label="搜原料或取送地点"><button id="refreshTrips">刷新</button></div></div>
+ <div class="flex between hallMeta"><span id="hallMsg" role="status"></span><span>截止即开始装货 · 北京时间</span></div>
+ <div id="tripList"></div>
+ <details id="oldCalc" class="panel pad"><summary>配送成本与车辆容量试算</summary>
+ <div class="flex between intro"><h2>单车试算</h2><button id="caseFromPool" class="mini">查看天河拼单模拟</button></div>
+ <div class="layout"><section class="panel pad stack"><div class="flex between"><h2>原班车余量</h2><button class="mini" id="poolReset">恢复算例</button></div>
+ <div id="poolAdvice" hidden class="box hint"></div><div class="cols" id="truckSettings"></div>
+ <h2>选择要试插的门店</h2><div id="stops" class="stack"></div>
+ <button id="moreStop">＋ 新增停靠点</button>
+ </section>
+ <section class="panel pad stack"><div id="poolResult" role="status"></div>
+ <div class="rule"></div><div class="flex between"><h2>逐店核算</h2><button id="savePool">导出试算</button></div>
+ <div id="bill" class="stack"></div>
+ <details><summary>计算方式与边界</summary><p>按列表顺序逐单加入，拒绝的订单不消耗车辆余量。增加时间等于行驶和停靠时间之和。每次加单后，请填入针对新路线重算的增量。没有实际司机及限行信息，此处不承诺到达。</p><p>平台单笔留存为货值乘佣金率，加配送费再减停靠补贴及其他支出。供货方和司机需另行确认毛利、停靠成本与配送责任。</p></details>
+ </section></div></details>
+</div>
 <dialog id="tripWindow" aria-labelledby="tripHeading"><header class="flex between"><h2 id="tripHeading"></h2><button id="closeTrip" aria-label="关闭拼单详情">关闭</button></header><div id="tripBody"></div></dialog>
-<details id="oldCalc" class="panel pad"><summary>配送成本与车辆容量试算</summary>
-<div class="flex between intro"><h2>单车试算</h2><button id="caseFromPool" class="mini">查看天河拼单模拟</button></div>
-<div class="layout"><section class="panel pad stack"><div class="flex between"><h2>原班车余量</h2><button class="mini" id="poolReset">恢复算例</button></div>
-<div id="poolAdvice" hidden class="box hint"></div><div class="cols" id="truckSettings"></div>
-<h2>选择要试插的门店</h2><div id="stops" class="stack"></div>
-<button id="moreStop">＋ 新增停靠点</button>
 </section>
-<section class="panel pad stack"><div id="poolResult" role="status"></div>
-<div class="rule"></div><div class="flex between"><h2>逐店核算</h2><button id="savePool">导出试算</button></div>
-<div id="bill" class="stack"></div>
-<details><summary>计算方式与边界</summary><p>按列表顺序逐单加入，拒绝的订单不消耗车辆余量。增加时间等于行驶和停靠时间之和。每次加单后，请填入针对新路线重算的增量。没有实际司机及限行信息，此处不承诺到达。</p><p>平台单笔留存为货值乘佣金率，加配送费再减停靠补贴及其他支出。供货方和司机需另行确认毛利、停靠成本与配送责任。</p></details>
-</section></div></details></section>
 <section id="insight" class="wrap workspace" hidden>
 <div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>查看天河案例，或导入本地统计。</p></div><div class="flex"><button id="jumpToMySummary">我的区域统计 ↓</button><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆 ↗</a></div></div>
 <section class="panel casePanel" id="tianhe" aria-labelledby="caseTitle">

@@ -82,13 +82,70 @@ async function parse(req,res){
  const int=(n,max)=>Number.isSafeInteger(n)&&n>0&&n<=max?n:null;
  json(res,200,{mat:typeof value.mat==='string'?value.mat.slice(0,100):'',qty:int(value.qty,1e6),minutes:int(value.minutes,1440),mode:[4.5,12,25].includes(Number(value.mode))?Number(value.mode):null})
 }
-let siteWindow=0,siteUsed=0;
+let siteWindow=0,siteUsed=0,probeWindow=0,probeUsed=0;
+const probeTerms={
+ fresh:['农批市场','生鲜配送中心'],
+ cold:['冷冻食品批发','冷链配送'],
+ pack:['餐饮包材','一次性餐具'],
+ factory:['食品加工厂','乳品厂']
+};
+function metresBetween(a,b){
+ const dx=111320*Math.cos((a[1]+b[1])*Math.PI/360),dy=111200;
+ return Math.hypot((a[0]-b[0])*dx,(a[1]-b[1])*dy)
+}
+async function supplyProbe(req,res){
+ if(!web)return fail(res,503,'本机未配置 AMAP_WEB_KEY，暂无法联网实探高德。');
+ if(Number(req.headers['content-length'])>2048)return fail(res,400,'探测参数过长');
+ let raw='';req.setEncoding('utf8');
+ for await(const part of req){raw+=part;if(raw.length>2048)return fail(res,400,'探测参数过长')}
+ let body;try{body=JSON.parse(raw)}catch{return fail(res,400,'参数格式无效')}
+ const c=Array.isArray(body?.center)&&body.center.length===2?coordinate(body.center.join(',')):null;
+ const radiusKm=Number(body?.radiusKm);
+ const cats=Array.isArray(body?.categories)?[...new Set(body.categories.filter(k=>Object.hasOwn(probeTerms,k)))]:[];
+ if(!c||![3,5,10,15].includes(radiusKm)||!cats.length)return fail(res,400,'请核对收货中心、半径与筛选品类');
+ const minute=Math.floor(Date.now()/60000);
+ if(probeWindow!==minute){probeWindow=minute;probeUsed=0}
+ if(probeUsed+cats.length>24)return fail(res,429,'本机探测过于频繁，请稍后再试。');
+ probeUsed+=cats.length;
+ const center=c.split(',').map(Number),radiusM=radiusKm*1000;
+ const byKey=new Map(),succeeded=[],failed=[];
+ for(let ci=0;ci<cats.length;ci++){
+  const cat=cats[ci],terms=probeTerms[cat];
+  let catOk=false;
+  for(let ti=0;ti<terms.length;ti++){
+   if(ci||ti)await new Promise(r=>setTimeout(r,260));
+   try{
+    const result=await amap('/v5/place/around',{keywords:terms[ti],location:c,radius:String(radiusM),page_size:25,page_num:1,show_fields:'business'});
+    catOk=true;
+    for(const rawPoi of result.pois||[]){
+     const info=place(rawPoi);if(!info)continue;
+     const p=info.location.split(',').map(Number);
+     const exactM=metresBetween(center,p);
+     if(exactM>radiusM)continue;
+     const key=info.id||('n:'+info.name.toLowerCase()+'|'+info.address);
+     const prev=byKey.get(key);
+     const tel=phones(rawPoi.business?.tel||rawPoi.tel);
+     if(prev){
+      if(!prev.categories.includes(cat))prev.categories.push(cat);
+      prev.phones=[...new Set([...prev.phones,...tel])].slice(0,3);
+     }else{
+      byKey.set(key,{id:info.id||key,name:info.name,p,address:info.address,district:info.district,city:info.city,metres:Math.round(exactM),exactM,categories:[cat],phones:tel,source:'高德 POI 2.0'})
+     }
+    }
+   }catch{}
+  }
+  if(catOk)succeeded.push(cat);else failed.push(cat)
+ }
+ if(!succeeded.length)return fail(res,503,'暂时无法查询高德周边供应，请稍后重试。');
+ json(res,200,{at:Date.now(),radiusKm,center,leads:[...byKey.values()].sort((a,b)=>a.exactM-b.exactM),succeeded,failed})
+}
 async function handler(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
  const host=req.headers.host;
  if(!['127.0.0.1:'+port,'localhost:'+port].includes(host)||req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&req.headers.origin!=='http://'+host))return fail(res,403,'请从本机打开');
  const url=new URL(req.url,'http://'+host),path=url.pathname,p=url.searchParams;
+ if(path==='/api/supply/probe'&&req.method==='POST')return supplyProbe(req,res);
  if(path==='/api/site-check'&&req.method==='POST'){
   if(Number(req.headers['content-length'])>8000)return fail(res,400,'选址参数过长');
   let text='';
