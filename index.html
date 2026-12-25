@@ -80,11 +80,24 @@
 <div id="site" class="pad stack" hidden>
 <div class="flex between"><h2>选址条件</h2><button id="uploadSites" class="mini">导入供应商位置</button></div>
 <div id="siteQianyuActions" class="siteQianyuActions">
+ <div class="flex between"><strong class="qyMiniTitle">千舆空间闭环</strong><span class="tag" id="siteQianyuBadge">待导入</span></div>
  <span class="hint" id="siteQianyuStatus">千舆提示词会随当前选址阶段自动生成。</span>
- <div class="flex"><button type="button" id="siteQianyuPrompt" class="mini">复制千舆选址提示词</button><button type="button" id="siteQianyuImport" class="mini">导入千舆数据</button></div>
+ <div class="flex qyActionBtns">
+  <button type="button" id="siteQianyuPrompt" class="mini primary">复制选址提示词</button>
+  <button type="button" id="siteQianyuPreview" class="mini">预览</button>
+  <button type="button" id="siteQianyuImport" class="mini">导入千舆数据</button>
+  <button type="button" id="siteQianyuClear" class="mini" hidden>清空</button>
+ </div>
 </div>
 <div class="profileScope" id="scope" hidden><label class="check"><input type="checkbox" id="scopeOnly" checked><span id="scopeLabel">仅分析本行业货源</span></label><p class="hint" id="scopeInfo"></p></div>
 <label>优化目标<select id="goal"><option value="avg">减少每周往返距离</option><option value="max">缩短最远供应点的距离</option><option value="cover">提高半径内的补货占比</option><option value="qianyu" disabled>综合评分（供应链 + 千舆）</option></select></label>
+<div id="qianyuWeights" class="qianyuWeights" hidden>
+ <div class="flex between"><strong>千舆综合评分权重</strong><select id="qyCompMode" aria-label="竞品策略"><option value="avoid">避开红海（竞品越少分越高）</option><option value="cluster">借势商圈（竞品聚集加分）</option></select></div>
+ <label><span class="flex between">供应链效率 <b id="qyWSupplyVal">45%</b></span><input type="range" id="qyWSupply" min="10" max="80" step="5" value="45"></label>
+ <label><span class="flex between">客流与潮汐 <b id="qyWFootVal">35%</b></span><input type="range" id="qyWFoot" min="10" max="80" step="5" value="35"></label>
+ <label><span class="flex between">竞品/供给环境 <b id="qyWCompVal">20%</b></span><input type="range" id="qyWComp" min="0" max="60" step="5" value="20"></label>
+ <p class="hint">系统会自动按总和归一化；左侧同时保留原供应链排名作对照。</p>
+</div>
 <label><span class="flex between">常用补货半径 <b id="radText"></b></span><input type="range" min="0.5" max="15" step="0.5" value="2" id="rad"></label>
 <details id="siteWeights" open>
 <summary>每周补货次数 <span id="weightTotal" aria-live="polite"></span></summary>
@@ -101,6 +114,38 @@
 </section>
 <section class="panel" id="workMapPanel" aria-label="位置与方案">
 <div class="flex between maphead"><div><h2 id="mapTitle">货源分布</h2><span class="muted" id="mapNote"></span></div><div class="flex"><button id="mapRetry" class="mini" hidden>重试地图</button><button id="mapBtn" aria-expanded="false" class="mini">放大查看</button></div></div>
+<div id="qianyuLayerDock" class="qyLayerDock" hidden aria-label="千舆地图分析图层">
+ <div class="qyDockRow">
+  <span class="qyDockLabel">热力图</span>
+  <div class="qyPills" id="qyHeatBtns" role="group" aria-label="热力图指标">
+   <button type="button" data-heat="off" aria-pressed="true">关</button>
+   <button type="button" data-heat="competitor" aria-pressed="false">竞品</button>
+   <button type="button" data-heat="supply" aria-pressed="false">供给</button>
+   <button type="button" data-heat="keyword" aria-pressed="false">关键词</button>
+   <button type="button" data-heat="gap" aria-pressed="false">机会缺口</button>
+  </div>
+  <span class="qyDockSep" aria-hidden="true"></span>
+  <button type="button" id="qyTideToggle" class="qyToggle" aria-pressed="false">24h 潮汐</button>
+  <div class="qyPills" id="qyOriginBtns" role="group" aria-label="人口来源代理图">
+   <button type="button" data-origin="off" aria-pressed="true">来源:关</button>
+   <button type="button" data-origin="resident" aria-pressed="false">常驻来源</button>
+   <button type="button" data-origin="active" aria-pressed="false">活跃商圈</button>
+  </div>
+  <button type="button" id="qyBarrierToggle" class="qyToggle" aria-pressed="false">阻隔警示</button>
+  <span class="qyDockMeta" id="qyDockMeta"></span>
+ </div>
+ <div id="qyTideBar" class="qyTideBar" hidden>
+  <button type="button" id="qyTidePlay" class="mini" aria-pressed="false">▶ 播放</button>
+  <input type="range" id="qyTideSlot" min="0" max="11" step="1" value="9" aria-label="选择时段">
+  <strong id="qyTideTime">18:00-20:00</strong>
+  <div class="qyPills" id="qyDayType" role="group" aria-label="工作日或周末">
+   <button type="button" data-day="workday" aria-pressed="true">工作日</button>
+   <button type="button" data-day="weekend" aria-pressed="false">周末</button>
+  </div>
+  <small class="hint" id="qyTideHint">周末按实测日均比缩放</small>
+ </div>
+ <div id="qyLayerNotice" class="qyLayerNotice" role="status" hidden></div>
+</div>
 <div id="plot"><svg id="graph" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="供需点位相对位置与建议区域，北向上"></svg><div id="live" aria-label="高德地图，可缩放拖动" hidden></div><div id="siteScene" class="sceneOnly">
  <div id="network" role="group" aria-label="供应关系、供货点与选址标记"></div>
  <div class="viewTools">
@@ -126,6 +171,7 @@
 <div class="flex legend" id="legend"></div>
 <div class="pad" id="detail"></div><div class="pad rule hint" id="method"></div>
 <section class="pad rule stack" id="siteRoad" aria-live="polite" aria-labelledby="roadHeading" hidden></section>
+<section class="pad rule stack" id="qianyuSitePanel" aria-live="polite" hidden></section>
 </section>
 </div>
 <section class="bottom panel" id="registry"><div class="pad flex between" id="inventoryActions"><div class="flex"><button id="add" class="primary">＋ 登记货源</button><button id="import">导入供应商</button><button id="export">导出表格</button></div><button id="erase">清空本页</button></div>
@@ -151,6 +197,7 @@
 <p class="hint">可按油费、货拉拉报价或自提人工调整。手填的补货费会保留，点“按里程重算”可恢复自动折算。</p><p id="rentBasis" role="status"></p></div></div>
 <div id="rentFields"></div><div id="rentResult" class="box" aria-live="polite"></div>
 <div id="pnlSummary" class="pnlSummary" aria-live="polite"></div>
+<div id="pnlQianyuCheck" class="pnlQianyuCheck" aria-live="polite" hidden></div>
 <div class="pnlActions"><button id="copyPnl" class="primary">复制 Markdown 摘要</button><button id="exportPnl">导出对比单 CSV</button></div>
 <p class="hint">数据口径会标注为高德实测、直线估算或用户手填。未计入物业费、实际客流差异与签约附加费。日均客流门槛只用于情景试算，不代表平台承诺营业额。</p>
 </section></div>
@@ -421,8 +468,9 @@
 <section id="insight" class="wrap workspace" hidden>
 <div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>查看天河案例，或导入本地统计。</p></div><div class="flex"><button id="jumpToMySummary">我的区域统计 ↓</button><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆 ↗</a></div></div>
 <section class="panel pad stack qianyuWorkbench" id="qianyuWorkbench">
-<div class="flex between"><div><span class="eyebrow">QY CONTEXT WORKBENCH</span><h2>千舆闭环工作台</h2><p class="hint" id="qianyuStage">正在读取当前选址阶段。</p></div><div class="flex"><button id="qianyuCopy" class="primary">复制本轮专属提示词</button><button id="qianyuImport" class="mini">导入数据包</button></div></div>
+ <div class="flex between"><div><span class="eyebrow">QY CONTEXT WORKBENCH</span><h2>千舆闭环工作台</h2><p class="hint" id="qianyuStage">正在读取当前选址阶段。</p></div><div class="flex qyWorkbenchBtns"><button id="qianyuCopy" class="primary">复制本轮专属提示词</button><button id="qianyuImport" class="mini">导入 JSON / Excel</button><button id="qianyuExport" class="mini" hidden>导出脱敏摘要</button><button id="qianyuClear" class="mini" hidden>清空数据</button></div></div>
  <div id="qianyuStatus" class="pnlNotice" role="status"></div>
+ <div id="qianyuFollowups" class="qyFollowups" hidden></div>
  <textarea id="qianyuPrompt" rows="10" readonly aria-label="当前千舆专属提示词"></textarea>
  <div id="qianyuVisual" class="qianyuVisual" aria-live="polite"></div>
 </section>
@@ -443,10 +491,13 @@
 <div class="caseFoot">来源为高德千舆《天河供货线索检索》分享会话的汇总结果。案例范围固定，不随当前店型和定位变化。公开发布前需核实授权。</div>
 </section>
 <div class="panel pad stack" id="mySummary"><div class="flex between"><h2>我的区域统计</h2><div class="flex"><button id="clearReport">移除摘要</button><button id="reportIn" class="primary">导入千舆摘要</button></div></div><div id="report"></div></div>
-<div class="panel pad bottom stack" id="taskCard" tabindex="-1"><div class="flex between"><h2>六轮查询提示词</h2><a class="btn" id="allTasks" href="qianyu.txt" download="铺链通-千舆提示词.txt">下载全部</a></div>
+<details class="panel pad bottom legacyTasksWrap" id="legacyTasksWrap">
+<summary class="legacyTasksSummary"><span>高级：经典六轮分步查询提示词（按需展开）</span><span class="hint">常规分析推荐直接使用上方单轮专属提示词</span></summary>
+<div class="stack" id="taskCard" tabindex="-1"><div class="flex between"><h2>六轮查询提示词</h2><a class="btn" id="allTasks" href="qianyu.txt" download="铺链通-千舆提示词.txt">下载全部</a></div>
 <div class="cols"><label>本次任务<select id="task"></select></label><label>示范地点<input id="address" maxlength="96" value="广州市天河体育中心"></label></div>
 <div id="specialBar" class="flex between" hidden><p id="specialNote" role="status" class="hint"></p><button id="clearSpecial">清除专项提示词</button></div>
 <textarea readonly rows="10" id="taskText" aria-label="完整提示词"></textarea><div class="flex between"><p class="hint">第 6 轮返回的 JSON 可在上方导入，未知数请保留 null。</p><button id="copyTask" class="black">复制本轮提示词</button></div></div>
+</details>
 </section>
 </main>
 <footer><div class="wrap flex between"><span>铺链通　/　本地找料与供应链决策</span><div class="flex"><button id="help" class="quiet">使用与数据说明</button><button id="size" class="quiet">放大文字 ＋</button></div></div></footer>

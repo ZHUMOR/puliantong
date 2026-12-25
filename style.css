@@ -1051,20 +1051,79 @@ body:has(.siteDesk) .bar{box-shadow:0 1px 10px #4530140a}
 
 /* Qianyu workbench */
 .siteQianyuActions{display:grid;gap:8px;padding:10px 12px;border:1px solid #eadfd8;border-radius:12px;background:#fff8f2}
-.siteQianyuActions .hint{font-size:.76rem}
+.siteQianyuActions .hint{font-size:.76rem;line-height:1.45}
+.qyMiniTitle{font-size:.86rem;color:#783707}
+.qyActionBtns,.qyWorkbenchBtns{flex-wrap:wrap;gap:6px}
+.qianyuWeights{display:grid;gap:6px;padding:10px 12px;border:1px solid #dfe8e6;border-radius:12px;background:#f5fbf8;font-size:.8rem}
+.qianyuWeights strong{font-size:.82rem;color:#0e4f47}
+.qianyuWeights select{min-height:32px;padding:3px 8px;font-size:.78rem}
+.qianyuWeights input[type=range]{width:100%}
+.qyMetric{display:block;color:#0e5f56;font-size:.75rem}
+.qyLayerDock{display:grid;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);background:#fbfcfd}
+.qyDockRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
+.qyDockLabel{font-size:.78rem;font-weight:700;color:#4a5158}
+.qyDockSep{width:1px;height:18px;background:#dde2e6}
+.qyPills{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid #dfe3e7;border-radius:9px;background:#f3f5f7}
+.qyPills button,.qyToggle{min-height:30px;padding:3px 9px;border:1px solid transparent;border-radius:7px;background:transparent;font-size:.78rem;font-weight:500;color:#3d444c;cursor:pointer}
+.qyToggle{border-color:#dfe3e7;background:#fff}
+.qyPills button[aria-pressed=true],.qyToggle[aria-pressed=true]{background:#181818;color:#fff;border-color:#181818;font-weight:650}
+.qyPills button:disabled,.qyToggle:disabled{opacity:.42;cursor:not-allowed}
+.qyDockMeta{margin-left:auto;font-size:.75rem;color:var(--sub)}
+.qyTideBar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 10px;border-radius:10px;background:#fff4ec;border:1px solid #f2dac9}
+.qyTideBar input[type=range]{flex:1;min-width:120px}
+.qyTideBar strong{font-size:.86rem;color:#b83f00;min-width:84px;text-align:center}
+.qyLayerNotice{font-size:.76rem;color:#45505c;padding:4px 8px;border-radius:8px;background:#eef3f7}
+.qyMapBadge{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px #00000024;border:1.5px solid #fff}
+.qyMapBadge.tide{background:var(--qy-tone,#d84315);color:#fff}
+.qyMapBadge.origin{background:#1e4fa3;color:#fff}
+.qyMapBadge.barrier{background:#b71c1c;color:#fff}
+.qyDiagBox{margin-top:12px;padding:12px 14px;border:1px solid #dfe8e6;border-radius:12px;background:#f6fbf9}
+.qyDiagBox h3{font-size:.94rem;margin:0 0 6px;color:#0f5048}
+.qyDiagBox ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:.84rem;color:#38424a;line-height:1.5}
+.qyTideChartWrap{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.qyTideChartWrap svg{width:100%;height:auto;display:block}
+.qyTideLegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.78rem;color:#485058}
+.qyTideLegend span{display:inline-flex;align-items:center;gap:5px}
+.qyTideLegend i{display:inline-block;width:10px;height:10px;border-radius:50%}
+.qyAdviceSection{display:grid;gap:8px;margin-top:10px}
+.qyAdviceSection h3{font-size:1rem;margin:0}
+.qyAdviceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.qyAdviceCard{display:grid;gap:5px;padding:12px 13px;border:1px solid #e6e1dd;border-radius:12px;background:#fff;align-content:start}
+.qyAdviceCard b{font-size:.9rem;color:#1d242b}
+.qyAdviceCard p{margin:0;font-size:.82rem;line-height:1.55;color:#3f4750}
+.qyAdviceCard .qyBasis{font-size:.74rem;color:#0e6257}
+.qyAdviceCard .qyCheck{font-size:.74rem;color:#99500a}
+.qyFollowups,.qyFollowRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.8rem}
+.pnlQianyuCheck{margin-top:14px;padding:14px;border:1px solid #dfe8e6;border-radius:14px;background:#f6fbf9;display:grid;gap:10px}
+.pnlQianyuCheck h3{margin:0;font-size:.98rem;color:#0e5048}
+.qyCheckGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.qyCheckGrid>div{display:grid;gap:3px;padding:10px 12px;border-radius:10px;background:#fff;border:1px solid #e3ece9}
+.qyCheckGrid small{font-size:.72rem;color:var(--sub)}
+.qyCheckGrid strong{font-size:.88rem;color:var(--ink)}
+.qyCheckGrid span{font-size:.77rem;color:#4a535d;line-height:1.45}
+.legacyTasksWrap{margin-top:16px}
+.legacyTasksSummary{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer;font-weight:650;font-size:.95rem;list-style:none}
+.legacyTasksSummary::-webkit-details-marker{display:none}
+.legacyTasksWrap[open] .legacyTasksSummary{margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .qianyuWorkbench{margin-bottom:22px;scroll-margin-top:16px}
 .qianyuWorkbench .eyebrow{display:block;color:var(--blue);font-size:.68rem;letter-spacing:.14em;font-weight:750;margin-bottom:5px}
 .qianyuWorkbench h2{font-size:1.35rem}
-#qianyuPrompt{background:#fafafa;border-color:#e6e1dd;font-size:.86rem;line-height:1.6}
-.qianyuVisual{min-height:42px}
+#qianyuPrompt{background:#fafafa;border-color:#e6e1dd;font-size:.84rem;line-height:1.6}
+.qianyuVisual{min-height:42px;display:grid;gap:10px}
 .qianyuTideGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .qianyuTideGrid article{padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff}
-.qianyuTideGrid article small{display:block;margin-top:3px}
-.tideBars{height:70px;display:flex;align-items:end;gap:4px;margin-top:10px;padding-bottom:1px}
-.tideBars i{display:block;flex:1;min-width:5px;border-radius:4px 4px 1px 1px;background:linear-gradient(#ff8b43,#c04400)}
-.qianyuGridSummary,.qianyuOrigins{display:grid;gap:3px;margin-top:10px;padding:12px;border:1px solid #dfe8e6;border-radius:12px;background:#f5fbf8}
-.qianyuGridSummary span,.qianyuOrigins span{font-weight:700;color:var(--green)}
-.qianyuGridSummary small,.qianyuOrigins small{color:var(--sub)}
+.qianyuTideGrid article small{display:block;margin-top:3px;color:var(--sub)}
+.tideBars{height:76px;display:flex;align-items:end;gap:4px;margin-top:10px;padding-bottom:1px}
+.tideBars i{display:block;flex:1;min-width:4px;border-radius:4px 4px 1px 1px;background:linear-gradient(#ff8b43,#c04400)}
+.tideTicks{display:flex;justify-content:space-between;font-size:.68rem;color:var(--sub);margin-top:4px}
+.qianyuGridSummary,.qianyuOrigins{display:grid;gap:3px;padding:12px;border:1px solid #dfe8e6;border-radius:12px;background:#f5fbf8}
+.qianyuGridSummary span,.qianyuOrigins span{font-weight:700;color:var(--green);line-height:1.45}
+.qianyuGridSummary small,.qianyuOrigins small{color:var(--sub);line-height:1.45}
+@media(max-width:760px){
+ .qianyuTideGrid,.qyAdviceGrid,.qyCheckGrid{grid-template-columns:minmax(0,1fr)}
+ .qyDockRow{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+ .qyDockMeta{margin-left:0;white-space:nowrap}
+}
 /* Tianhe case study – keeps area statistics separate from shop data. */
 .casePanel{scroll-margin-top:16px;margin-bottom:22px}
 .caseHead{padding:1.4rem 1.55rem 1rem;gap:1rem;background:linear-gradient(110deg,#ffefe1,#fff8f2 50%,#fff)}
