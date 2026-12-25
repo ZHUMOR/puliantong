@@ -3758,7 +3758,7 @@ window.addEventListener('pulian-embedded-qianyu',e=>{
   const data=normalizeQianyu(e.detail);
   mergeQianyu({meta:data.meta||{sources:['内置示范']},...data});
   if(qianyuStore?.poiGrid?.rows?.length||qianyuStore?.hotspots?.length)qyLayerState.heat='competitor';
-  else if(qianyuStore?.tide?.zones?.length)qyLayerState.tide=true;
+  if(qianyuStore?.tide?.zones?.length)qyLayerState.tide=true;
   render();
   toast('千舆示范数据已加载并接入选址与地图')
  }catch{}
