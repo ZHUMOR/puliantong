@@ -11,7 +11,7 @@ const demo=process.argv.includes('--demo');
 const port=Number(process.env.MERCHANT_PORT||4191);
 // 高德 Key 的读取顺序与主项目一致，只取地点搜索需要的一项。
 let AMAP_WEB_KEY=process.env.AMAP_WEB_KEY||'';
-if(!AMAP_WEB_KEY)for(const path of ['../.env','../../shop-location-assistant/.env']){
+if(!AMAP_WEB_KEY)for(const path of ['../.env']){
  const file=new URL(path,import.meta.url);
  if(existsSync(file)){AMAP_WEB_KEY=parseEnv(readFileSync(file,'utf8')).AMAP_WEB_KEY||'';break}
 }

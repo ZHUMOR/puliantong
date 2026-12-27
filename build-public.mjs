@@ -17,17 +17,8 @@ function between(s,a,b,insert=''){
  if(start<0||end<0)throw Error('请复查版本边界 '+a+' / '+b);
  return s.slice(0,start)+insert+s.slice(end)
 }
-function compile(withStudy){
+function compile(){
  let html=read('index.html'),js=read('app.js'),css=read('style.css');
- if(!withStudy){
-  html=between(html,'<section class="panel casePanel"','<div class="panel pad stack" id="mySummary">')
-   .replace(/<button id="(?:caseFromWork|caseFromPool|jumpToMySummary)"[^>]*>.*?<\/button>/g,'')
-   .replace('查看天河案例，或导入本地统计。','获取行业提示词，导入有权使用的区域统计。');
-  js=between(js,'// Fixed case study','// Qianyu reports contain aggregates.').replace(/^.*caseFromWork.*\n/gm,'');
-  css=css.slice(0,css.indexOf('/* Tianhe case study')).trimEnd()+'\n';
- }else{
-  js=js.replace('reset();openView(location.hash.slice(1));',"reset();openView(location.hash.slice(1)||'insight');")
- }
  js=js.replace(/^const portable=.*$/m,'const portable=true;')
   .replace(/^const localHelp=.*$/m,"const localHelp='在附近供应商页可直接查高德商家，商家电话以公开信息为准。';");
  js=js.replace("portable?mapURL('/maps/config'):'/api/config'","mapURL('/maps/config')");
@@ -42,7 +33,7 @@ function compile(withStudy){
  html=between(html,'<div class="marketGrid" id="operatorMap">','</section>', '</div>\n')
   .replaceAll(' ↗','').replace('按行业查高德商家和电话','在高德查商家和公开电话');
  js=js.replaceAll(' ↗','');
- // Keep the six-asset public contract; include the desktop scene in all scans and both inline editions.
+ // Keep the six-asset public contract; include the desktop scene in all scans and the inline edition.
  const sceneTag='<script src="site-scene.js"></script>';
  if(!html.includes(sceneTag))throw Error('缺少选址渲染入口');
  html=html.replace(sceneTag,'');
@@ -50,7 +41,7 @@ function compile(withStudy){
  new Script(js);new Script(prompts);
  const text=[js,html,css,txt,prompts].join('\n');
  if(/127\.0\.0\.1|localhost|启动铺链通|请打开本机|\/api\/|DEEPSEEK|AMAP_[A-Z_]+|[0-9a-f]{32}|lbsai\.amap\.com\/share/i.test(text))throw Error('发现本机接口、疑似密钥或私人链接');
- if(!withStudy&&/caseReport|caseMetrics|天河案例|天河采购与选址案例|caseFrom|天河供货线索检索|casePanel/.test(text))throw Error('发布版含案例内容');
+ if(/LOCAL TIANHE|caseReport|caseMetrics|天河案例|天河采购与选址案例|caseFrom|天河供货线索检索|casePanel/.test(text))throw Error('发布版含案例内容');
  if(!text.includes('ssr/embed/search')||!html.includes('guestSwitch')||!css.includes('.guestView'))throw Error('公众版组件不完整');
  return {'app.js':js,'index.html':html,'style.css':css,'prompts.js':prompts,[heroName]:hero,'qianyu.txt':txt}
 }
@@ -65,9 +56,7 @@ function single(files,name){
  writeFileSync(resolve(singleDir,name),html);
  console.log(name, Buffer.byteLength(html))
 }
-const publicFiles=compile(false);
-const localFiles=compile(true);
+const publicFiles=compile();
 for(const f of assets)writeFileSync(join(target,f),publicFiles[f]);
 single(publicFiles,'铺链通-单文件演示版.html');
-single(localFiles,'铺链通-天河案例本地版.html');
 console.log('已更新公众版静态资源',readdirSync(target));

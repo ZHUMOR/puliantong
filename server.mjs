@@ -6,22 +6,11 @@ import {parseSiteCheck,checkSite} from './pulian-public/site-check.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { parseEnv } from 'node:util';
 import { loadEnvFile } from 'node:process';
 
 // Serve only these public files on loopback. No request or payload logs.
 const envFile=fileURLToPath(new URL('.env',import.meta.url));
 if(existsSync(envFile))loadEnvFile(envFile);
-else {
- // Reuse only the map settings of the existing local store-location project.
- const previous=new URL('../shop-location-assistant/.env',import.meta.url);
- if(existsSync(previous)){
-  const values=parseEnv(await readFile(previous,'utf8'));
-  for(const name of ['AMAP_JS_KEY','AMAP_SECURITY_CODE','AMAP_WEB_KEY']){
-   if(values[name]&&process.env[name]===undefined)process.env[name]=values[name]
-  }
- }
-}
 const port=Number(process.env.PORT||4190);
 const {AMAP_JS_KEY:js,AMAP_SECURITY_CODE:secret,AMAP_WEB_KEY:web,DEEPSEEK_API_KEY:ai}=process.env;
 const assets={'/':'text/html','/index.html':'text/html','/site-scene.js':'text/javascript','/app.js':'text/javascript','/prompts.js':'text/javascript','/style.css':'text/css','/hero-p1.jpg':'image/jpeg','/qianyu.txt':'text/plain'};
@@ -181,7 +170,7 @@ async function handler(req,res){
  if(req.method!=='GET')return fail(res,405,'请求方式不支持');
  if(Object.hasOwn(assets,path)){
   const data=await readFile(new URL(path==='/'?'index.html':path.slice(1),import.meta.url));
-  res.writeHead(200,{'Content-Type':assets[path]+(assets[path].startsWith('text/')?';charset=utf-8':'')});
+  res.writeHead(200,{'Content-Type':assets[path]+(assets[path].startsWith('text/')?';charset=utf-8':''),'Cache-Control':'no-store'});
   return res.end(data)
  }
  if(path==='/api/config')return json(res,200,{amapEnabled:!!(js&&secret),amapJsKey:js&&secret?js:'',amapPoiEnabled:!!web,aiEnabled:!!ai});

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开始体验铺链通</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5f1;color:#1b2633;font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(1060px,92vw);margin:6vh auto}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d4d8db;padding:0 0 16px}
+header b{letter-spacing:2px;font-size:22px} header small{color:#655c51}
+section{display:grid;grid-template-columns:1fr 45%;align-items:center;gap:22px;padding:36px 0}
+img{width:100%;border-radius:16px}
+h1,h2,p{margin:0}h1{font-size:clamp(28px,4.2vw,48px);letter-spacing:-.03em;line-height:1.34;margin-bottom:16px}
+em{font-style:normal;color:#bb4300}
+p{color:#505d68}nav{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+a{color:#29394c}nav a{font-weight:600;color:white;background:#a93900;border-radius:9px;text-decoration:none;padding:12px 20px}
+nav a+a{background:#213548}nav a:hover{filter:brightness(1.16)}a:focus-visible{outline:3px solid #0069ad;outline-offset:4px}
+aside{border-top:1px solid #d4d8db;padding-top:20px}h2{font-size:19px}
+ol{padding-left:1.35em}li{margin:.5em 0}footer{font-size:14px;border-top:1px solid #d4d8db;padding-top:18px}
+@media(max-width:700px){main{margin-top:4vh}section{grid-template-columns:1fr;padding:24px 0}img{max-height:260px;object-fit:cover}nav a{flex:auto;text-align:center}}
+</style>
+</head>
+<body>
+<main>
+<header><b>铺链通</b><small>比赛提交版　v1.3.0</small></header>
+<section>
+<div>
+<h1>开店前选铺，<br><em>开店后找料拼单。</em></h1>
+<p>从每周的进货路线出发，比较铺位、租金和补货时间。下面两个演示均可直接打开，无需登录个人账号。</p>
+<nav aria-label="演示入口">
+<a href="./发布单文件/铺链通-单文件演示版.html">体验采购与选址</a>
+<a href="./商家端/铺链通-商家端体验版.html">体验买卖双方</a>
+</nav>
+</div>
+<img src="./hero-p1.jpg" alt="地图图钉、货车和零件组成的铺链通街区模型">
+</section>
+<aside>
+<h2>建议这样体验</h2>
+<ol>
+<li><b>供应链选址</b>　保持通用示例，调整供应商的每周补货次数，查看推荐片区和等效月租。</li>
+<li><b>千舆分析</b>　点“加载模拟示例”，切换竞品和供给图层，播放分时客流，再回到选址页调整权重。</li>
+<li><b>临时缺料</b>　把 12 颗螺丝改成 25 颗，观察货源排序。切换到买卖双方演示，完成询货、留货和核销。</li>
+</ol>
+</aside>
+<footer>
+<p>示例数据均为虚构。演示不下真实订单，刷新会重置页面。在线地图和道路复核依赖网络及服务配置。</p>
+<p>如从源码打开，请先在根目录执行 <code>npm run build</code>。完整启动与部署步骤见 <a href="./README.md">README.md</a>。</p>
+</footer>
+</main>
+</body>
+</html>

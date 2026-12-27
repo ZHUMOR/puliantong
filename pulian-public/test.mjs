@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {pathToFileURL} from 'node:url';
 import worker from './dist/server/index.js';
 import {parseSiteCheck,summarizeSiteCheck} from './site-check.mjs';
 export function database(){
@@ -104,7 +103,7 @@ async function testSite(origin,key){
  assert.equal((await post(input)).status,429);
  console.log('Passed: site distance matrix, weighted round trips, ranking reversal, all goals, deduplication, validation, quota, incomplete roads and pickup routing.');
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(import.meta.main){
  const env={DB:database(),AMAP_WEB_KEY:'t'.repeat(32)},origin='https://test.example';
  const home=await worker.fetch(new Request(origin),env);
  const html=await home.text();

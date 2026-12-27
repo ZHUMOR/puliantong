@@ -37,3 +37,11 @@ multihero.jpg
 *.mkv
 *.wav
 *.mp3
+
+# Local deployment configuration and exports
+pulian-public/wrangler.toml
+pulian-public/wrangler.json*
+.dev.vars.*
+*.db*
+比赛提交/
+比赛提交*.zip

@@ -28,13 +28,16 @@ function mapStub(){
   setZoom(v){this.zoom=v;this.emit('zoomchange')}getZoom(){return this.zoom}
   setCenter(v){this.center=v;this.emit('mapmove')}getCenter(){return new LngLat(...this.center)}
   setZoomAndCenter(z,c){this.setZoom(z);this.setCenter(c)}
+  setFitView(shapes){this.fitted=shapes;this.setZoom(13)}
   lngLatToContainer(p){
    const el=document.getElementById('plot'),t=this.angle*Math.PI/180,s=2**this.zoom*.68;
    const x=(p.lng-this.center[0])*s,y=(this.center[1]-p.lat)*s;
    return {x:el.clientWidth/2+x*Math.cos(t)-y*Math.sin(t),y:el.clientHeight/2+(x*Math.sin(t)+y*Math.cos(t))*Math.cos(this.pitch*Math.PI/180)}
   }
  }
- window.AMap={Map:MapStub,LngLat,Polyline:class{},Circle:class{},plugin(){}};
+ class Overlay{constructor(options){this.options=options}on(){}setOptions(opts){Object.assign(this.options,opts)}}
+ window.AMap={Map:MapStub,LngLat,Polyline:class extends Overlay{},Circle:class extends Overlay{},
+  Polygon:class extends Overlay{},Marker:class extends Overlay{},Text:class extends Overlay{},plugin(){}};
 }
 async function open({variant='local',webgl=true,real=false,dpi=1,motion=false}={}){
  const page=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:dpi,reducedMotion:motion?'no-preference':'reduce'});
@@ -196,7 +199,88 @@ async function motionChecks(){
  }
  await p.close();console.log('Passed: animated entry, particles, frequency transition, street zoom, follow target, camera, legend, no route calls; '+(live?'live AMap':'simulated context loss'))
 }
+async function qianyuChecks(){
+ const {page:p}=await open();
+ const click=s=>p.locator(s).first().click();
+ const text=s=>p.locator(s).innerText();
+ assert.equal(await p.evaluate(()=>qianyuStore),null);
+ await click('.head [data-page=insight]');
+ await click('#qianyuSample');
+ await p.waitForSelector('#qyGridChart [data-cell]',{state:'attached'});
+ await click('#qianyuImport');
+ assert.equal(await p.locator('#qianyuForm').count(),0);
+ await click('.head [data-page=site]');
+ await p.waitForFunction(()=>qyLiveOverlays.some(o=>o instanceof AMap.Polygon&&o.options.path.length===4));
+ await click('.head [data-page=insight]');
+ assert.match(await text('#qianyuStage'),/阶段/);
+ assert.doesNotMatch(await text('#qianyuStatus'),/失败/);
+ assert((await p.inputValue('#qianyuPrompt')).includes('pulian.qianyu.v2'));
+ assert.equal(await p.locator('#qianyuVisual .qyAdviceCard').count(),4);
+ assert.equal(await p.locator('#qyGridChart [data-cell]').count(),9);
+ assert.match(await text('#qyGridChart'),/单格峰值 18/);
+ await p.waitForSelector('#qyGridZoom');
+ assert.match(await text('#qyGridState'),/高德地图.*9/);
+ assert(await p.locator('#qyGridFallback').isHidden());
+ await click('#qyGridPeak');
+ assert.match(await text('#qyCellInfo'),/竞品 18/);
+ await click('#qyGridFit');
+ for(const key of ['supply','keyword','gap','competitor']){
+  await click('#qyGridControls [data-value='+key+']');
+  assert.equal(await p.locator('#qyGridControls [aria-pressed=true]').getAttribute('data-value'),key)
+  assert(await p.locator('#qyGridMap').isVisible());
+  if(key==='supply')assert.match(await text('#qyGridLegend'),/12/)
+ }
+ await p.context().setOffline(true);
+ await p.waitForSelector('#qyGridFallback');
+ await click('#qyGridChart [data-cell]');
+ assert.match(await text('#qyCellInfo'),/竞品 18/);
+ await p.context().setOffline(false);
+ await p.waitForSelector('#qyGridZoom');
+ const initial=await text('#qyTideChart .qyTideLegend');
+ await click('#qyTidePlay');
+ await p.waitForFunction(()=>$('qyTideSlot').value!=='9');
+ await click('#qyTidePlay');
+ assert.notEqual(await text('#qyTideChart .qyTideLegend'),initial);
+ await click('[data-day=weekend]');
+ assert.match(await text('#qyTideHint'),/估算/);
+ await click('#qySourceControls [data-value=active]');
+ assert.match(await text('#qyOriginChart'),/示例商圈/);
+ assert.equal(await p.locator('#qyBarrierChart .qyRouteBar').count(),3);
+ assert.match(await text('#qyBarrierChart'),/1\.25/);
+ await click('#qianyuFollowups [data-qy-gap=driving]');
+ assert.match(await p.inputValue('#qianyuPrompt'),/驾车补货路线/);
+ await click('#qyResetPrompt');
+ await p.setViewportSize({width:390,height:844});
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await p.setViewportSize({width:1440,height:900});
+ await click('.head [data-page=site]');
+ await p.context().setOffline(true);
+ await p.waitForFunction(()=>!online);
+ await click('#qyBarrierToggle');
+ assert.match(await text('#qySiteReadout'),/示例中心/);
+ assert.match(await text('#qySiteReadout'),/示例商圈/);
+ assert(await p.locator('#graph rect[fill-opacity]').count()>0);
+ await click('#siteQianyuClear');
+ assert(await p.locator('#qianyuSitePanel').isHidden());
+ assert(await p.locator('#qySiteReadout').isHidden());
+ await p.evaluate(()=>{zoneCosts.set('片区 A',{rent:'8750'});go('insight')});
+ assert.match(await p.inputValue('#qianyuPrompt'),/8750/);
+ assert.match(await text('#qianyuStage'),/阶段 4/);
+ await click('#qianyuImport');
+ await p.fill('#qianyuText',JSON.stringify({schemaVersion:'pulian.qianyu.v2',area:'测试区',
+  poiGrid:{gridSizeM:500,rows:[{lng:113.3,lat:23.12,counts:{'050700':7},keywords:{饮品:3}}]},
+  tide:{zones:[{zoneId:'测试片区',values:Array(24).fill(1/24)}]}}));
+ await click('#qianyuForm button');
+ await p.waitForSelector('#qyGridChart [data-cell]');
+ assert(await p.locator('#qyGridRetry').isVisible());
+ assert.equal(await p.locator('#qyGridChart [data-cell]').count(),1);
+ assert.equal(await p.locator('#qyTideSlot').getAttribute('max'),'23');
+ assert(await p.locator('#qyOriginCard').isHidden());
+ await p.close();
+ console.log('Passed: Qianyu workbench, 500m grid, tide playback, sources, barriers, advice, offline map, clear and reimport.')
+}
 try{
+ if(!live)await qianyuChecks();
  await motionChecks();
  await exercise();
  const {page}=await open({webgl:false,dpi:2});
@@ -204,11 +288,11 @@ try{
  await page.context().setOffline(true);await page.waitForFunction(()=>!online&&!$('graph').hidden);assert.equal(await page.locator('.relation').count(),7);
  await page.context().setOffline(false);await page.waitForFunction(()=>online);await projection(page);await page.close();
  console.log('Passed: WebGL fallback, 2x pixel ratio, offline diagram, reconnection.');
- for(const variant of ['public','worker','铺链通-单文件演示版.html','铺链通-天河案例本地版.html']){
+ for(const variant of ['public','worker','铺链通-单文件演示版.html']){
   if(variant.endsWith('.html')){
    const content=readFileSync('发布单文件/'+variant,'utf8');
    assert.doesNotMatch(content,/<script src=|href="style.css"|127\.0\.0\.1|localhost|\/api\/|AMAP_[A-Z_]+|DEEPSEEK/);
-   assert.equal(content.includes('caseReport'),variant.includes('天河'))
+   assert.doesNotMatch(content,/caseReport|LOCAL TIANHE/)
   }
   const {page:p}=await open({variant});await projection(p);
   assert.equal(await p.evaluate(()=>document.documentElement.dataset.pool==='shared'),variant==='worker');

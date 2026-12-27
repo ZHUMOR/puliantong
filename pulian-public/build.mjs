@@ -1,4 +1,4 @@
-import {readFileSync as read,writeFileSync as write,mkdirSync as mkdir,copyFileSync as copy} from 'node:fs';
+import {existsSync,readFileSync as read,writeFileSync as write,mkdirSync as mkdir,copyFileSync as copy} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {dirname} from 'node:path';
 process.chdir(dirname(fileURLToPath(import.meta.url)));
@@ -11,7 +11,7 @@ for(const [file,type] of Object.entries({'index.html':'text/html','app.js':'text
 const engine=files['/app.js'][1].match(/\/\/ BEGIN TRIP ENGINE[\s\S]*?\/\/ END TRIP ENGINE/)[0];
 const content=engine+'\n'+read('worker.mjs','utf8')+'\nconst webFiles='+JSON.stringify(files)+';\n';
 mkdir('dist/server',{recursive:true});mkdir('dist/.openai/drizzle',{recursive:true});
-copy('.openai/hosting.json','dist/.openai/hosting.json');
+if(existsSync('.openai/hosting.json'))copy('.openai/hosting.json','dist/.openai/hosting.json');
 copy('drizzle/0000_trips.sql','dist/.openai/drizzle/0000_trips.sql');
 copy('site-check.mjs','dist/server/site-check.mjs');
 copy('amap-response.mjs','dist/server/amap-response.mjs');

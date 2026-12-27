@@ -1050,10 +1050,68 @@ body:has(.siteDesk) .bar{box-shadow:0 1px 10px #4530140a}
 }
 
 /* Qianyu workbench */
+.qyAnalysis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.qyAnalysis article{min-width:0;border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;align-content:start;gap:12px;background:white}
+.qyAnalysis h3{margin:0;font-size:1.02rem}
+.qyAnalysis small{display:block;font-size:.8rem;color:var(--sub);line-height:1.55;margin-top:6px;overflow-wrap:anywhere}
+.qyAnalysis .qyPills{flex-wrap:wrap}
+.qyDiagram{display:block;width:100%;max-height:300px;margin:auto}
+.qyDiagram [data-cell]{cursor:pointer}
+.qyDiagram [data-cell]:hover rect{stroke:#252a33;stroke-width:1.5}
+.qyScale{display:flex;align-items:center;justify-content:center;gap:4px;font-size:.8rem;color:#52545b}
+.qyScale i{width:23px;height:10px}
+#qyGridCard,#qyBarrierCard{grid-column:1/-1}
+#qyGridChart{min-width:0}
+#qyGridFrame{position:relative;border-radius:11px;overflow:hidden;background:#f5f6f7;isolation:isolate}
+#qyGridMap{height:clamp(420px,54vh,620px);width:100%;touch-action:none}
+#qyGridFallback{padding:12px;background:#fafafa}
+#qyGridMap:not([hidden])+#qyGridFallback:not([hidden]){position:absolute;inset:0;z-index:2;display:grid;align-items:center}
+#qyGridFallback .qyDiagram{max-height:380px}
+#qyGridZoom{position:absolute;right:14px;top:14px;z-index:4;display:grid;box-shadow:0 1px 8px #12253d30;border-radius:9px;overflow:hidden}
+#qyGridZoom button{min-height:40px;padding:5px 8px;font-size:1.1rem;border:0;border-radius:0}
+#qyGridZoom button+button{border-top:1px solid var(--line)}
+#qyGridZoom #qyGridFit{font-size:.76rem}
+.qyGridTools{margin:10px 0;font-size:.8rem;color:#4d545b}
+.qyGridTools button.mini{font-size:.79rem;min-height:34px;padding:4px 10px}
+#qyGridAdjust label{display:flex;align-items:center;gap:8px}
+#qyGridAdjust input{margin:0;accent-color:var(--blue)}
+#qyGridOpacity{width:108px;min-height:32px}
+#qyGridValues{width:16px;height:16px;min-height:0}
+#qyCellInfo{font-size:.83rem;padding:8px 12px;border-radius:8px;background:#f5f6f7;color:#373e47}
+@media(max-width:650px){
+ #qyGridMap{height:clamp(340px,52svh,460px)}
+ #qyGridZoom{right:8px;top:8px}
+ #qyGridAdjust{width:100%;justify-content:space-between;gap:6px}
+ #qyGridAdjust label{gap:4px}
+ #qyGridOpacity{width:clamp(42px,12vw,76px)}
+ #qyGridPeak.mini{padding-inline:5px}
+}
+.qyAnalysis .qyTideChartWrap{border:0;padding:10px 0}
+.qyAnalysis .qyTideLegend{gap:6px 14px;font-size:.88rem}
+.qyAnalysis .qyTideLegend b{font-variant-numeric:tabular-nums}
+.qyRoutes{display:grid;gap:15px;font-size:.85rem}
+.qyRoutes strong{color:#ad3918}
+.qyRouteBar{height:9px;background:#f2f3f4;position:relative;margin:7px 0;border-radius:4px;overflow:hidden}
+.qyRouteBar>*{position:absolute;inset:0 auto 0 0;background:#e35b36}
+.qyRouteBar span{background:#aebac8}
+#qyPromptDetails summary{cursor:pointer;font-weight:650;font-size:.95rem}
+#qyPromptDetails textarea{margin-top:10px}
+.siteDesk #workMapPanel:not(.wideMap){display:flex;flex-direction:column}
+.siteDesk #workMapPanel:not(.wideMap) #plot{order:-1}
+.siteDesk .qyLayerDock{border-radius:14px;margin:10px 0;border:1px solid var(--line);background:#fff}
+#workMapPanel.wideMap #qySiteReadout{display:none}
+@media(max-width:850px){
+ .qyAnalysis{grid-template-columns:minmax(0,1fr)}
+ .qyAnalysis article{padding:12px}
+ .qyAnalysis .qyPills button{padding-inline:6px}
+ .qianyuWorkbench>*{min-width:0}
+}
 .siteQianyuActions{display:grid;gap:8px;padding:10px 12px;border:1px solid #eadfd8;border-radius:12px;background:#fff8f2}
 .siteQianyuActions .hint{font-size:.76rem;line-height:1.45}
 .qyMiniTitle{font-size:.86rem;color:#783707}
 .qyActionBtns,.qyWorkbenchBtns{flex-wrap:wrap;gap:6px}
+.siteDesk .qyActionBtns button{min-height:32px;padding:4px 7px;font-size:.76rem}
+.siteDesk .siteQianyuActions{gap:5px;padding:8px}
 .qianyuWeights{display:grid;gap:6px;padding:10px 12px;border:1px solid #dfe8e6;border-radius:12px;background:#f5fbf8;font-size:.8rem}
 .qianyuWeights strong{font-size:.82rem;color:#0e4f47}
 .qianyuWeights select{min-height:32px;padding:3px 8px;font-size:.78rem}

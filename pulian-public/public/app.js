@@ -684,16 +684,18 @@ function plan(){
  const {a,b,c,d,mid}=box(list.map(s=>s.p)),x=dx(mid[1]),span=Math.max((b-a)*x,(d-c)*111.2);
  if(span<.02||span>180)return [];
  const freq=list.reduce((n,s)=>n+s.freq,0);
+ const grid=qyHeatPoints('competitor').points.filter(pt=>pt.meta);
+ const gridStats={grid,maxComp:Math.max(1,...grid.map(pt=>pt.meta.comp)),maxSup:Math.max(1,...grid.map(pt=>pt.meta.sup))};
  function score(p,label=''){
   let sum=0,far=0,covered=0;
   for(const s of list){const k=dist(p,s.p);sum+=k*s.freq;far=Math.max(far,k);if(k<=rad)covered+=s.freq}
   const nearest=Math.min(...corridorSamples.map(x=>Math.min(...x.points.slice(0,-1).map((q,i)=>corridorDistanceKm(p,q,x.points[i+1])))));
   const corridorBenefit=spatialPnlConfig.includePoolCorridor&&nearest<=1.8?Math.max(0,1.8-nearest)*Math.min(freq,8)*.18:0;
   const baseCost=goal==='cover'?-covered-corridorBenefit:goal==='max'?far-corridorBenefit:sum/freq-corridorBenefit;
-  const qy=typeof qianyuEvaluatePoint==='function'?qianyuEvaluatePoint(p,sum*2,label):null;
+  const qy=qianyuEvaluatePoint(p,sum*2,label,gridStats);
   return {p,km:sum*2,far,cover:Math.round(covered/freq*100),corridorDistanceKm:nearest,poolBenefit:corridorBenefit,
    baseCost,qianyuScore:qy?.score??null,qianyuHint:qy?.hint||'',
-   cost:goal==='qianyu'&&qy?.score!==null?-qy.score:baseCost}
+   cost:goal==='qianyu'&&Number.isFinite(qy?.score)?-qy.score:baseCost}
  }
  const cells=[];
  const step=span/36;
@@ -803,7 +805,7 @@ function draw(){
  const desk=scene.enabled();
  workPins=pins;pinInfo();if(!pins.length&&desk){$('graph').innerHTML='';geo=null;scene.draw();return}
  if(!pins.length){$('graph').innerHTML='';$('pinLayer').replaceChildren();geo=null;return}
- const {mid,a,b,c,d}=box(pins.map(t=>t.p)),x=dx(mid[1]);
+ const {mid,a,b,c,d}=box(qyFitPoints(pins)),x=dx(mid[1]);
  const scale=Math.min((w-(desk?205:86))/Math.max(.6,(b-a)*x),(h-(desk?300:82))/Math.max(.6,(d-c)*111.2));
  const xy=p=>[w/2+(p[0]-mid[0])*x*scale,h/2-(p[1]-mid[1])*111.2*scale];
  geo=(u,v)=>[mid[0]+(u-w/2)/x/scale,mid[1]-(v-h/2)/111.2/scale];
@@ -1092,10 +1094,10 @@ function drawLive(links,zones,pins){
  }
  for(const z of desk?[]:zones)amapOverlays.push(new AMap.Circle({center:z.p,radius:z.radius*1000,strokeColor:z.color,strokeWeight:2,fillColor:z.color,fillOpacity:z.on?.18:.07,bubble:true}));
  if(amapOverlays.length)amap.add(amapOverlays);
- const key=String(site)+(desk?pins.filter(s=>s.id||s.shop):pins).map(s=>F(s.p)).join(';');
+ const key=String(site)+(desk?pins.filter(s=>s.id||s.shop):pins).map(s=>F(s.p)).join(';')+(site&&qyLayerState.heat!=='off'?qianyuStore?.meta.importedAt||'':'');
  if(key!==lastFit&&pins.length){
   lastFit=key;
-  const {a,b,c,d,mid}=box(pins.map(s=>s.p));
+  const {a,b,c,d,mid}=box(qyFitPoints(pins));
   const w=Math.max(120,$('plot').clientWidth-(desk?216:$('plot').clientWidth<490?98:156));
   const h=Math.max(120,$('plot').clientHeight-(desk?242:145));
   const z=Math.log2(156543*Math.cos(mid[1]*Math.PI/180)/Math.max(1,(b-a)*dx(mid[1])*1000/w,(d-c)*111200/h));
@@ -1212,7 +1214,7 @@ function openView(next){
  window.scrollTo(0,0);
  if(current==='discover')enterMarket();else cancelMarketPick();
  if(current==='pool'){corridorWorkbench.enter();tripHall.enter()}else{corridorWorkbench.leave();tripHall.leave()}
- if(current!=='site'&&typeof stopQianyuTidePlay==='function')stopQianyuTidePlay();
+ stopQianyuTidePlay();
  if(typeof syncQianyuWorkbench==='function')syncQianyuWorkbench();
  syncProfileRibbon();
 }
@@ -2197,6 +2199,7 @@ function switchShop(next){
  const isDemo=rows.length>0&&rows.every(s=>s.demo);
  if(isDemo)demoByShop.set(shopKey(),rows);
  profile=next;
+ qyPromptOverride=null;
  try{
   if(profile)localStorage.setItem(shopPreference,profile.key);
   else localStorage.removeItem(shopPreference)
@@ -2384,7 +2387,7 @@ const qyLayerState={heat:'off',tide:false,tideSlot:9,dayType:'workday',origin:'o
 const qyGeoCache=new Map();
 const qyGeoPending=new Set();
 let qyGeoRunning=false,qyGeoQueue=[];
-let qyHeatLayer=null,qyHeatReady=false,qyHeatLoading=false,qyLiveOverlays=[],qyTideTimer=null,qyPromptOverride=null;
+let qyLiveOverlays=[],qyTideTimer=null,qyPromptOverride=null;
 
 const qyValidCoord=(lng,lat)=>Number.isFinite(lng)&&Number.isFinite(lat)&&lng>70&&lng<140&&lat>0&&lat<56;
 const qyCleanText=v=>String(v??'').replace(/^\uFEFF/,'').trim();
@@ -2426,7 +2429,7 @@ function qyParseCoordFromText(text){
 }
 function qyParseBearingDeg(b){
  const map={'东':0,'东北':45,'北':90,'西北':135,'西':180,'西南':225,'南':270,'东南':315,'正东':0,'正北':90,'正西':180,'正南':270};
- const key=Object.keys(map).find(k=>String(b||'').includes(k));
+ const key=Object.keys(map).sort((a,b)=>b.length-a.length).find(k=>String(b||'').includes(k));
  return key!==undefined?map[key]:null
 }
 function qyOffsetPoint(center,bearingText,km){
@@ -2453,17 +2456,39 @@ function qyExtractRoutesFromText(findings,zoneScores){
  const lines=[...(findings||[]),...((zoneScores||[]).flatMap(z=>(z.barrierNotes||[]).map(n=>z.zoneId+' '+n)))];
  const seen=new Set(),routes=[];
  for(const line of lines){
-  const text=String(line||'');
-  const m1=text.match(/([\u4e00-\u9fa5]{2,8})\s*[→\-至到]\s*([\u4e00-\u9fa5]{2,8})[^0-9]*?绕行(?:系数)?\s*(\d+(?:\.\d+)?)(?:[^0-9]*?(\d+)\s*m\s*\/\s*(?:约)?\s*(\d+(?:\.\d+)?)\s*(?:min|分))?/);
-  if(m1){
-   const key=m1[1]+'->'+m1[2];
-   if(!seen.has(key)){
-    seen.add(key);
-    routes.push({from:m1[1],to:m1[2],mode:'walking',roadKm:m1[4]?+(Number(m1[4])/1000).toFixed(2):null,mins:m1[5]?Number(m1[5]):null,detourRatio:Number(m1[3]),barrierNote:text.slice(0,80)})
-   }
+  for(const text of String(line||'').split(/[；;。]/)){
+   // One finding can contain several routes. A ratio without 绕行 needs distance/time evidence.
+   const m=text.match(/([\u4e00-\u9fa5]{2,8})\s*[→\-至到]\s*([\u4e00-\u9fa5]{2,8}?)\s*(?:步行)?(绕行(?:系数)?)?\s*(\d+\.\d+)\s*(?:[（(]\s*(\d+)\s*m\s*\/\s*约?\s*(\d+(?:\.\d+)?)\s*(?:min|分))?/);
+   if(!m||(!m[3]&&!m[5]))continue;
+   const key=m[1]+'->'+m[2];
+   if(seen.has(key))continue;
+   seen.add(key);
+   routes.push({from:m[1],to:m[2],mode:'walking',roadKm:m[5]?Number(m[5])/1000:null,mins:qyParseNum(m[6]),detourRatio:Number(m[4]),barrierNote:text.slice(0,100)})
   }
  }
  return routes
+}
+function qyNormalizeGrid(grid){
+ if(!Array.isArray(grid?.rows)||!grid.rows.length)return null;
+ const columnTotals={},keywordTotals={};
+ function counts(raw,totals){
+  const entries=[];
+  for(const [key,value] of Object.entries(raw||{})){
+   const n=qyParseNum(value);
+   if(n===null||n<0)continue;
+   entries.push([key,n]);
+   totals[key]=(Object.hasOwn(totals,key)?totals[key]:0)+n
+  }
+  return Object.fromEntries(entries)
+ }
+ const rows=[];
+ for(const row of grid.rows){
+  const lng=qyParseNum(row?.lng),lat=qyParseNum(row?.lat);
+  if(!qyValidCoord(lng,lat))continue;
+  rows.push({lng,lat,counts:counts(row.counts,columnTotals),keywords:counts(row.keywords,keywordTotals)})
+ }
+ if(!rows.length)throw Error('网格缺少有效的中心经纬度，请核对导入数据');
+ return {...grid,gridSizeM:qyParseNum(grid.gridSizeM)||500,rows,columnTotals,keywordTotals}
 }
 function normalizeQianyu(raw){
  const d=raw||{};
@@ -2482,17 +2507,21 @@ function normalizeQianyu(raw){
   radiusKm:Number(r.radiusKm),supplyCount:qyParseNum(r.supplyCount),competitorCount:qyParseNum(r.competitorCount),
   demandCount:qyParseNum(r.demandCount),convenienceCount:qyParseNum(r.convenienceCount),quality:r.quality||'estimated'
  })).filter(r=>Number.isFinite(r.radiusKm)):[];
- const zones=Array.isArray(d.tide?.zones)?d.tide.zones.map(z=>({
+ const tideRows=Array.isArray(d.tide?.zones)?d.tide.zones.filter(z=>Array.isArray(z?.values)&&z.values.length):[];
+ const slots=tideRows[0]?.values.length===24?24:12;
+ const labels=d.tide?.labels?.length===slots&&Array.isArray(d.tide.labels)?d.tide.labels:
+  Array.from({length:slots},(_,i)=>String(i*24/slots).padStart(2,'0'));
+ const zones=tideRows.map(z=>({
   zoneId:qyCleanText(z.zoneId||'片区'),
   lng:qyValidCoord(Number(z.lng),Number(z.lat))?Number(z.lng):null,
   lat:qyValidCoord(Number(z.lng),Number(z.lat))?Number(z.lat):null,
   type:qyCleanText(z.type||'未知'),
   workRatio:qyParseShare(z.workRatio),
   dailyFootfallWan:qyParseNum(z.dailyFootfallWan),
-  values:Array.isArray(z.values)?z.values.map(v=>Math.max(0,qyParseNum(v)||0)):[],
+  values:z.values.slice(0,slots).map(v=>qyParseShare(v)),
   weekendFactor:qyParseNum(z.weekendFactor),
-  peakHour:z.peakHour!==null&&z.peakHour!==undefined&&z.peakHour!==''?z.peakHour:null
- })):[];
+  peakHour:qyParseNum(z.peakHour)
+ }));
  const zoneScores=Array.isArray(d.zoneScores)?d.zoneScores.map(z=>({
   zoneId:qyCleanText(z.zoneId||'片区'),
   footfallIndex:qyParseNum(z.footfallIndex),
@@ -2512,7 +2541,9 @@ function normalizeQianyu(raw){
    lng:Number(pt.lng),lat:Number(pt.lat),type:pt.type||'competitor',intensity:qyParseNum(pt.value??pt.weight)??1,label:qyCleanText(pt.label||'热点')
   }))
  }
- let routes=Array.isArray(d.routes)?d.routes.slice():[];
+ let routes=Array.isArray(d.routes)?d.routes.filter(r=>r?.from&&r.to).map(r=>({...r,
+  from:qyCleanText(r.from),to:qyCleanText(r.to),mins:qyParseNum(r.mins),detourRatio:qyParseNum(r.detourRatio)
+ })):[];
  if(!routes.length)routes=qyExtractRoutesFromText(findings,zoneScores);
  const profileObj=d.profile&&typeof d.profile==='object'?{...d.profile}:{quality:'unavailable'};
  if(profileObj.quality==='unavailable'&&findings.length){
@@ -2535,9 +2566,9 @@ function normalizeQianyu(raw){
   capability:d.capability&&typeof d.capability==='object'?d.capability:{},
   summary:{radii,keyFindings:findings,categoryByRadius:d.summary?.categoryByRadius||{}},
   profile:profileObj,
-  tide:{labels:Array.isArray(d.tide?.labels)&&d.tide.labels.length?d.tide.labels:['00','02','04','06','08','10','12','14','16','18','20','22'],quality:d.tide?.quality||(zones.length?'verified':'unavailable'),zones},
+  tide:{labels,quality:d.tide?.quality||(zones.length?'verified':'unavailable'),zones},
   residentOrigins:{quality:d.residentOrigins?.quality||(residentTop.length||activeTop.length?'verified':'unavailable'),note:d.residentOrigins?.note||'来自画像常驻/活跃商圈 TOP，来源结构代理，非实时 OD 流向',residentTop,activeTop},
-  hotspots,routes,zoneScores,method:qyCleanText(d.method||''),limits:qyCleanText(d.limits||'')
+  poiGrid:qyNormalizeGrid(d.poiGrid),hotspots,routes,zoneScores,method:qyCleanText(d.method||''),limits:qyCleanText(d.limits||'')
  }
 }
 
@@ -2932,8 +2963,8 @@ function qyEstimateZoneAnchor(zoneId){
  // Fallback: extract relative bearing & km from barrierNotes/keyFindings (e.g. "中心正北 0.9km")
  const center=qyCenterPoint(store);
  const zs=(store.zoneScores||[]).find(z=>z.zoneId===zoneId);
- const corpus=[...(zs?.barrierNotes||[]),...(store.summary?.keyFindings||[])].join(' ');
- const rx=new RegExp(zoneId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'[^。；\\n]{0,20}?(正?[东西南北]{1,2})[^0-9]{0,6}(\\d+(?:\\.\\d+)?)\\s*(?:km|公里)');
+ const corpus=[...(zs?.barrierNotes||[]),...(store.summary?.keyFindings||[])].join('\n');
+ const rx=new RegExp(zoneId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'[^。；，、与\\n]{0,12}?(正?[东西南北]{1,2})[^0-9]{0,6}(\\d+(?:\\.\\d+)?)\\s*(?:km|公里)');
  const m=corpus.match(rx);
  if(m){const pt=qyOffsetPoint(center,m[1],Number(m[2]));if(pt)return {p:pt,source:'estimated'}}
  return null
@@ -2998,7 +3029,7 @@ function qyGridMetrics(grid){
  for(const val of Object.values(grid.keywords||{}))kw+=val;
  return {comp,supply,kw}
 }
-function qianyuEvaluatePoint(p,km,label=''){
+function qianyuEvaluatePoint(p,km,label,{grid,maxComp,maxSup}){
  if(!qyHasScoringData())return null;
  const wSum=Math.max(1,qyWeights.supply+qyWeights.foot+qyWeights.comp);
  const wS=qyWeights.supply/wSum,wF=qyWeights.foot/wSum,wC=qyWeights.comp/wSum;
@@ -3007,20 +3038,16 @@ function qianyuEvaluatePoint(p,km,label=''){
 
  // 1) Spatial 500m grid score (local competitor + supply environment)
  let gridCompNorm=null,gridSupNorm=null,gridHint='';
- const gRows=qianyuStore?.poiGrid?.rows||[];
- if(gRows.length){
-  let maxComp=1,maxSup=1;
-  for(const g of gRows){const m=qyGridMetrics(g);if(m.comp>maxComp)maxComp=m.comp;if(m.supply>maxSup)maxSup=m.supply}
-  let wTotal=0,cAcc=0,sAcc=0;
-  for(const g of gRows){
+ if(grid.length){
+  let wTotal=0,cAcc=0,sAcc=0,near=null,minD=.8;
+  for(const g of grid){
    const d=dist(p,[g.lng,g.lat]);
-   if(d<=1.2){const w=1/(0.25+d*d);const m=qyGridMetrics(g);wTotal+=w;cAcc+=w*(m.comp/maxComp);sAcc+=w*(m.supply/maxSup)}
+   if(d<=minD){near=g.meta;minD=d}
+   if(d<=1.2){const w=1/(0.25+d*d);wTotal+=w;cAcc+=w*g.meta.comp/maxComp;sAcc+=w*g.meta.sup/maxSup}
   }
   if(wTotal>0){gridCompNorm=cAcc/wTotal;gridSupNorm=sAcc/wTotal}
-  const near=qyNearestGrid(p,.8);
-  if(near){const m=qyGridMetrics(near.grid);gridHint='邻近500m格：竞品 '+m.comp+' · 供给 '+m.supply}
+  if(near)gridHint='邻近'+qyCellSize()*1000+'m格：竞品 '+near.comp+' · 供给 '+near.sup
  }
-
  // 2) Zone scores + tide peak matching via IDW over resolved zone anchors
  let footNorm=null,zoneCompNorm=null,zoneSupNorm=null,matchedZone=null;
  const zList=qianyuStore?.zoneScores||[];
@@ -3053,7 +3080,7 @@ function qianyuEvaluatePoint(p,km,label=''){
  if(matchedZone&&qianyuStore?.tide?.zones?.length){
   const tz=qianyuStore.tide.zones.find(t=>t.zoneId===matchedZone.zoneId);
   if(tz?.values?.length){
-   const peakSum=rule.peakSlots.reduce((s,idx)=>s+(tz.values[idx]||0),0);
+   const peakSum=qyWindowShare(tz,rule);
    tideBonus=Math.min(.12,peakSum*.18)*(tz.weekendFactor&&tz.weekendFactor>=.98?1.05:.95)
   }
  }
@@ -3066,12 +3093,15 @@ function qianyuEvaluatePoint(p,km,label=''){
  return {score:+score.toFixed(4),hint}
 }
 
+function qyRentValues(){
+ return [...shortlist,...zoneCosts.values()].map(s=>qyParseNum(s.rent)).filter(v=>v!==null&&v>=0)
+}
 function qyDetectStage(){
  const hasRows=Array.isArray(rows)&&rows.some(s=>s.active&&!s.demo);
  const hasShops=shortlist.length>0;
  const road=siteReview?.result;
  const closeRoad=road?.rows?.length>=2&&Math.abs(road.rows[1].roadKm-road.rows[0].roadKm)<=Math.min(road.rows[0].roadKm,road.rows[1].roadKm)*.1+1e-9;
- const hasManualRent=shortlist.some(s=>s.rent!=='')||Object.values(rentByLabel||{}).some(v=>v?.rent!=='');
+ const hasManualRent=qyRentValues().length>0;
  const qyGaps=qyDetectGaps();
  if(current==='find'&&$('q')?.value?.trim()&&!find().some(s=>s.ok))return {id:5,name:'阶段 5｜阻隔诊断与替代寻源'};
  if(qianyuStore&&qyGaps.length)return {id:6,name:'阶段 6｜缺口补查精修'};
@@ -3099,15 +3129,15 @@ function qyDetectGaps(){
  return gaps
 }
 function buildQianyuContext(){
- const center=qyValidCoord(origin?.[0],origin?.[1])?origin:first;
+ const center=qyCenterPoint();
  const stage=qyDetectStage();
  const shopProfile=profile?.label||'奶茶店（默认示范，可切换行业）';
  const rule=qyRule();
  const zoneNames=[...new Set([...ranks.slice(0,3).map(r=>areaText(r)||r.label),...shortlist.map(s=>s.name)].filter(Boolean))];
- const rentVals=shortlist.filter(s=>s.rent!=='').map(s=>Number(s.rent)).filter(Number.isFinite);
+ const rentVals=qyRentValues();
  return {
   stage,shopProfile,rule,
-  centerName:originName||defaultPlace,center,
+  centerName:qianyuStore?.area||originName||defaultPlace,center,
   zoneNames,
   avgTicket:spatialPnlConfig?.avgTicket??null,
   grossMarginRate:spatialPnlConfig?.grossMarginRate??null,
@@ -3162,27 +3192,18 @@ function qyHeatPoints(mode){
  if(!store||mode==='off')return {points:[],basis:'',max:1};
  const gRows=store.poiGrid?.rows||[];
  if(gRows.length){
-  const rule=qyRule(),compSet=new Set(rule.competitorCodes),supSet=new Set(rule.supplyCodes);
   const raw=gRows.map(g=>{
-   let comp=0,sup=0,kw=0;
-   for(const [code,v] of Object.entries(g.counts||{})){
-    if(compSet.has(code))comp+=v;
-    if(supSet.has(code)||code.startsWith('0607')||code.startsWith('0604'))sup+=v
-   }
-   for(const v of Object.values(g.keywords||{}))kw+=v;
-   return {lng:g.lng,lat:g.lat,comp,sup,kw,grid:g}
+   const {comp,supply,kw}=qyGridMetrics(g);
+   return {lng:g.lng,lat:g.lat,comp,sup:supply,kw}
   });
   const maxComp=Math.max(1,...raw.map(x=>x.comp)),maxSup=Math.max(1,...raw.map(x=>x.sup));
   const pts=raw.map(x=>{
-   let count=0;
-   if(mode==='competitor')count=x.comp;
-   else if(mode==='supply')count=x.sup;
-   else if(mode==='keyword')count=x.kw;
-   else if(mode==='gap')count=Math.max(0,Math.round((x.sup/maxSup*1.15 - x.comp/maxComp*0.85 + 0.35)*50));
+   x.gap=Math.max(0,Math.round((x.sup/maxSup*1.15-x.comp/maxComp*0.85+0.35)*50));
+   const count=mode==='competitor'?x.comp:mode==='supply'?x.sup:mode==='keyword'?x.kw:x.gap;
    return {lng:x.lng,lat:x.lat,count,meta:x}
-  }).filter(x=>x.count>0);
-  const max=Math.max(1,...pts.map(x=>x.count));
-  return {points:pts,basis:'真 500m 网格 · '+gRows.length+' 格',max}
+  });
+  const max=Math.max(0,...pts.map(x=>x.count));
+  return {points:pts,basis:qyCellSize()*1000+'m 实测网格 · '+gRows.length+' 格',max}
  }
  // Fallback: hotspots / heatmap.points
  const hs=store.hotspots||[];
@@ -3199,12 +3220,28 @@ function qyHeatPoints(mode){
  }
  return {points:[],basis:'暂无热力数据',max:1}
 }
-function clearQianyuLiveOverlays(destroyHeat=false){
- if(qyLiveOverlays.length&&amap){try{amap.remove(qyLiveOverlays)}catch{}}
- qyLiveOverlays=[];
- if(qyHeatLayer){
-  try{if(destroyHeat){qyHeatLayer.setMap(null);qyHeatLayer=null;qyHeatReady=false}else qyHeatLayer.hide()}catch{}
+function clearQianyuLiveOverlays(){
+ if(qyLiveOverlays.length&&amap)amap.remove(qyLiveOverlays);
+ qyLiveOverlays=[]
+}
+function qyFitPoints(pins){
+ const points=pins.map(t=>t.p);
+ if(site&&qyLayerState.heat!=='off'){
+  for(const g of qianyuStore?.poiGrid?.rows||[])points.push([g.lng,g.lat])
  }
+ return points
+}
+function qyCellSize(){
+ return (qyParseNum(qianyuStore?.poiGrid?.gridSizeM)||500)/1000
+}
+function qyHeatColor(mode,count,max){
+ const ramp=mode==='supply'?['#e1f3fc','#a3dbef','#4daacd','#2073ac','#154478']:
+  mode==='gap'?['#e2f4ed','#a4dec6','#53b692','#158064','#075442']:
+  ['#fff0df','#ffcca0','#ff9251','#e14f1c','#a32610'];
+ return count?ramp[Math.min(4,Math.floor(5*Math.sqrt(count/max)))]: '#edf0f3'
+}
+function qyGridTip(pt){
+ return '竞品 '+pt.meta.comp+' · 供给 '+pt.meta.sup+' · 关键词 '+pt.meta.kw+' · 缺口指数 '+pt.meta.gap
 }
 function qyBezierPath(a,b,steps=16){
  const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;
@@ -3218,51 +3255,21 @@ function qyBezierPath(a,b,steps=16){
  return pts
 }
 function drawQianyuLiveOverlays(){
- if(!amap||!site||!qianyuStore){clearQianyuLiveOverlays(false);return}
+ if(!amap||!site||!qianyuStore){clearQianyuLiveOverlays();return}
  clearQianyuLiveOverlays(false);
  const notice=[];
- // 1) HeatMap layer
+ // Use physical cell boundaries at every zoom level. Summary hotspots have no grid footprint.
  if(qyLayerState.heat!=='off'){
-  const {points:pts,basis,max}=qyHeatPoints(qyLayerState.heat);
-  if(pts.length){
-   notice.push(basis);
-   if(scene.enabled()&&scene.tilted&&$('flatMap')&&!$('flatMap').disabled){
-    $('flatMap').click();
-    notice.push('热力图已自动切至 2D 正射视角')
-   }
-   const palette=qyLayerState.heat==='supply'?{0.25:'#4db6ac',0.55:'#0288d1',0.85:'#1a237e',1:'#0d1340'}:
-    qyLayerState.heat==='gap'?{0.25:'#a5d6a7',0.55:'#2e7d32',0.85:'#f9a825',1:'#e65100'}:
-    {0.25:'#ffe082',0.55:'#fb8c00',0.85:'#e53935',1:'#8e0000'};
-   const applyHeat=()=>{
-    if(!amap||!site||qyLayerState.heat==='off')return;
-    try{
-     if(!qyHeatLayer){
-      qyHeatLayer=new AMap.HeatMap(amap,{radius:34,opacity:[0.15,0.78],gradient:palette})
-     }else{
-      qyHeatLayer.setOptions({gradient:palette});
-      qyHeatLayer.setMap(amap)
-     }
-     qyHeatLayer.setDataSet({data:pts.map(x=>({lng:x.lng,lat:x.lat,count:x.count})),max});
-     qyHeatLayer.show()
-    }catch{}
-   };
-   if(qyHeatReady)applyHeat();
-   else if(!qyHeatLoading){
-    qyHeatLoading=true;
-    AMap.plugin('AMap.HeatMap',()=>{qyHeatReady=true;qyHeatLoading=false;applyHeat()})
-   }
-   // Top 8 hotspot clickable markers for inspecting 500m grid counts
-   const topPts=[...pts].sort((a,b)=>b.count-a.count).slice(0,8);
-   for(const pt of topPts){
-    const tip=pt.meta?'500m格 · 竞品 '+pt.meta.comp+' · 供给 '+pt.meta.sup+(pt.meta.kw?' · 关键词 '+pt.meta.kw:''):(pt.label||'热点')+' · 强度 '+pt.count;
-    const mk=new AMap.CircleMarker({center:[pt.lng,pt.lat],radius:6,fillColor:'#fff',fillOpacity:.82,strokeColor:'#c44c00',strokeWeight:1.8,zIndex:115,bubble:false});
-    mk.on('click',()=>toast(tip));
-    mk.on('mouseover',()=>{if($('qyLayerNotice')){$('qyLayerNotice').hidden=false;$('qyLayerNotice').textContent=tip}});
-    qyLiveOverlays.push(mk)
-   }
-  }else notice.push('当前指标暂无热力点，请导入 500m 网格 Excel 或切换指标')
+  const mode=qyLayerState.heat,{points,basis,max}=qyHeatPoints(mode);
+  notice.push(points.length?basis+' · 峰值 '+max:'当前指标暂无热力数据');
+  for(const pt of points){
+   const shape=pt.meta?qyGridShape(pt,mode,max,.54):new AMap.Circle({
+    center:[pt.lng,pt.lat],radius:120,fillColor:qyHeatColor(mode,pt.count,max),fillOpacity:.62,strokeWeight:1,zIndex:96,bubble:false
+   });
+   shape.on('click',()=>toast(pt.meta?qyGridTip(pt):(pt.label||'热点')+' · 强度 '+pt.count));
+   qyLiveOverlays.push(shape)
+  }
  }
-
  // 2) 24h Tide layer
  if(qyLayerState.tide&&qianyuStore.tide?.zones?.length){
   const slot=qyLayerState.tideSlot,weekend=qyLayerState.dayType==='weekend';
@@ -3270,8 +3277,8 @@ function drawQianyuLiveOverlays(){
   for(const z of qianyuStore.tide.zones){
    const anchor=qyEstimateZoneAnchor(z.zoneId);
    if(!anchor||anchor.source==='estimated')missingNames.push(z.zoneId);
-   if(!anchor)continue;
-   const rawVal=z.values?.[slot]??0;
+   if(!anchor||!AMap.Marker||z.values[slot]==null)continue;
+   const rawVal=z.values[slot];
    const factor=weekend&&Number.isFinite(z.weekendFactor)?z.weekendFactor:1;
    const val=rawVal*factor;
    const maxVal=Math.max(.05,...(z.values||[.1]));
@@ -3296,6 +3303,7 @@ function drawQianyuLiveOverlays(){
    for(const item of top){
     const key=city+'|'+item.name,pt=qyGeoCache.get(key);
     if(!pt){missing.push(item.name);continue}
+    if(!AMap.Marker)continue;
     drawn++;
     const w=1.5+4.2*((item.share||0)/maxShare);
     const col=qyLayerState.origin==='active'?'#0b7a75':'#245cc0';
@@ -3304,7 +3312,7 @@ function drawQianyuLiveOverlays(){
    }
    if(missing.length){
     qyQueueGeocode(missing,()=>{if(site&&online&&qyLayerState.origin!=='off')drawQianyuLiveOverlays()});
-    notice.push('正在限流解析 '+missing.length+' 个来源商圈坐标…（常驻/活跃来源结构代理，非实时 OD 流向）')
+    notice.push(missing.length+' 个商圈暂未定位，可查看下方来源向心图（非实时 OD 流向）')
    }else{
     notice.push((qyLayerState.origin==='active'?'活跃商圈':'常驻商圈')+' TOP '+drawn+' 来源向心图（来源结构代理，非实时 OD 流向）')
    }
@@ -3320,7 +3328,7 @@ function drawQianyuLiveOverlays(){
    const p2=rt.to==='中心'||rt.to.includes('体育中心')?{p:center}:qyEstimateZoneAnchor(rt.to);
    if(!p1&&rt.from)missing.push(rt.from);
    if(!p2&&rt.to)missing.push(rt.to);
-   if(!p1||!p2)continue;
+   if(!p1||!p2||!AMap.Marker)continue;
    drawn++;
    const mid=[(p1.p[0]+p2.p[0])/2,(p1.p[1]+p2.p[1])/2];
    qyLiveOverlays.push(new AMap.Polyline({path:[p1.p,p2.p],strokeColor:'#c62828',strokeWeight:3,strokeOpacity:.86,strokeStyle:'dashed',zIndex:125,bubble:true}));
@@ -3338,19 +3346,22 @@ function drawQianyuLiveOverlays(){
 
 function qianyuSvgOverlays(xy,scale){
  if(!qianyuStore)return '';
+ $('qyLayerNotice').hidden=true;
  let out='';
  if(qyLayerState.heat!=='off'){
   const {points:pts,max}=qyHeatPoints(qyLayerState.heat);
-  const col=qyLayerState.heat==='supply'?'#0288d1':qyLayerState.heat==='gap'?'#2e7d32':'#e53935';
+  const size=scale*qyCellSize();
   for(const pt of pts){
-   const [u,v]=xy([pt.lng,pt.lat]),r=Math.max(8,Math.min(34,(.35+pt.count/max)*scale*.48));
-   out+='<circle cx="'+u.toFixed(1)+'" cy="'+v.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.12+0.42*(pt.count/max)).toFixed(2)+'"/>'
+   if(!pt.count)continue;
+   const [u,v]=xy([pt.lng,pt.lat]),col=qyHeatColor(qyLayerState.heat,pt.count,max);
+   if(pt.meta)out+='<rect x="'+(u-size/2)+'" y="'+(v-size/2)+'" width="'+size+'" height="'+size+'" fill="'+col+'" fill-opacity=".7" stroke="#fff" stroke-width=".5"><title>'+esc(qyGridTip(pt))+'</title></rect>';
+   else out+='<circle cx="'+u+'" cy="'+v+'" r="10" fill="'+col+'" fill-opacity=".7"/>'
   }
  }
  if(qyLayerState.tide&&qianyuStore.tide?.zones?.length){
   const slot=qyLayerState.tideSlot,weekend=qyLayerState.dayType==='weekend';
   for(const z of qianyuStore.tide.zones){
-   const anchor=qyEstimateZoneAnchor(z.zoneId);if(!anchor)continue;
+   const anchor=qyEstimateZoneAnchor(z.zoneId);if(!anchor||z.values[slot]==null)continue;
    const [u,v]=xy(anchor.p),val=(z.values?.[slot]||0)*(weekend&&z.weekendFactor?z.weekendFactor:1);
    const maxVal=Math.max(.05,...(z.values||[.1])),r=14+26*Math.min(1.1,val/maxVal);
    out+='<circle cx="'+u.toFixed(1)+'" cy="'+v.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="#ef6c00" fill-opacity=".2" stroke="#d84315" stroke-width="2"/><text x="'+u.toFixed(1)+'" y="'+(v-r-4).toFixed(1)+'" font-size="11" font-weight="700" text-anchor="middle" fill="#a53000">'+esc(z.zoneId+' '+(val*100).toFixed(1)+'%')+'</text>'
@@ -3370,10 +3381,257 @@ function qianyuSvgOverlays(xy,scale){
 }
 
 // --- Tide Chart / Diagnostic Card / P&L Check / 4 Advice Cards ---
+// The analysis map has its own camera and overlays, independent of the supply planner.
+function qyGridShape(pt,mode,max,opacity){
+ const {lng,lat,count}=pt;
+ const half=qyCellSize()/2,x=half/dx(lat),y=half/111.2;
+ const color=qyHeatColor(mode,count,max);
+ return new AMap.Polygon({
+  path:[[lng-x,lat-y],[lng+x,lat-y],[lng+x,lat+y],[lng-x,lat+y]],
+  strokeColor:'#fff',strokeWeight:1,strokeOpacity:.82,fillColor:color,
+  fillOpacity:count?opacity:opacity*.35,zIndex:96,bubble:false,cursor:'pointer'
+ })
+}
+
+const qyGridView=(()=>{
+ const host=$('qyGridMap'),fallback=$('qyGridFallback'),state=$('qyGridState');
+ const opacity=()=>Number($('qyGridOpacity').value)/100;
+ let map=null,model=null,polygons=[],labels=[],selected=-1,ready=false,version=0,guard;
+ function status(message,retry=false){
+  state.textContent=message;
+  fallback.hidden=ready;
+  $('qyGridRetry').hidden=!retry;
+  $('qyGridAdjust').hidden=$('qyGridZoom').hidden=!ready
+ }
+ function release(){
+  version++;
+  clearTimeout(guard);
+  ready=false;
+  const old=map;
+  map=null;polygons=[];labels=[];selected=-1;
+  old?.destroy();
+  host.replaceChildren();host.hidden=true
+ }
+ function reset(){
+  if(!model)return;
+  release();model=null;
+  fallback.replaceChildren();
+  $('qyCellInfo').textContent=''
+ }
+ function unavailable(){
+  release();
+  status(navigator.onLine?'高德底图未加载 · 网格示意图':'当前离线 · 网格示意图',true);
+  describe()
+ }
+ function describe(){
+  const pt=model.points[selected];
+  $('qyCellInfo').textContent=pt?qyGridTip(pt):model.basis+' · 点按方格查看明细，灰格为 0，空白处无网格数据'
+ }
+ function select(index){
+  polygons[selected]?.setOptions({strokeColor:'#fff',strokeWeight:1,zIndex:96});
+  selected=index;
+  polygons[index].setOptions({strokeColor:'#18273d',strokeWeight:3,zIndex:102});
+  describe()
+ }
+ function updateLabels(){
+  if(!map)return;
+  if(labels.length)map.remove(labels);
+  labels=[];
+  if(!$('qyGridValues').checked||!AMap.Text)return;
+  const step=map.getZoom();
+  const cellPixels=qyCellSize()*1000*2**step/(156543*Math.cos(model.points[0].lat*Math.PI/180));
+  const ranked=model.points.filter(p=>p.count>0).sort((a,b)=>b.count-a.count);
+  // Keep the overview legible when cells are smaller than a two-digit label.
+  for(const pt of ranked.slice(0,cellPixels<23?5:300)){
+   const label=new AMap.Text({
+    position:[pt.lng,pt.lat],text:String(pt.count),anchor:'center',zIndex:105,bubble:false,
+    style:{cursor:'pointer','font-size':cellPixels<40?'11px':'13px','font-weight':'700',
+     'text-shadow':'0 0 3px white,0 0 3px white','background-color':'transparent',color:'#241e1b',
+     padding:'0',border:'none','box-shadow':'none'}
+   });
+   label.on('click',()=>select(model.points.indexOf(pt)));
+   labels.push(label)
+  }
+  if(labels.length)map.add(labels)
+ }
+ function paint(){
+  if(polygons.length)map.remove(polygons);
+  const alpha=opacity();
+  polygons=model.points.map((pt,i)=>{
+   const shape=qyGridShape(pt,model.mode,model.max,alpha);
+   shape.on('click',()=>select(i));
+   return shape
+  });
+  map.add(polygons);
+  if(ready)updateLabels();
+  if(selected>=0)select(selected);
+  $('qyGridPeak').disabled=!model.max
+ }
+ function fit(){
+  if(map&&polygons.length)map.setFitView(polygons,true,[32,58,38,32],17)
+ }
+ async function start(){
+  const ticket=++version;
+  if(!navigator.onLine){unavailable();return}
+  status('正在加载高德地图…');
+  try{
+   await loadMapAPI();
+   if(ticket!==version)return;
+   if(!navigator.onLine||!AMap.Polygon)throw Error('地图不可用');
+   host.hidden=false;
+   const {mid}=box(model.points.map(p=>[p.lng,p.lat]));
+   map=new AMap.Map(host.id,{viewMode:'2D',zoom:13,center:mid,zooms:[3,19],resizeEnable:true,
+    features:['bg','road','building','point'],dragEnable:true,scrollWheel:true,touchZoom:true,showIndoorMap:false});
+   guard=setTimeout(()=>{if(ticket===version)unavailable()},18000);
+   map.on('zoomend',()=>{if(ticket===version&&ready)updateLabels()});
+   map.on('complete',()=>{
+    if(ticket!==version||ready)return;
+    clearTimeout(guard);ready=true;
+    updateLabels();
+    status('高德地图 · '+model.points.length+' 格')
+   });
+   paint();fit()
+  }catch{
+   if(ticket===version)unavailable()
+  }
+ }
+ function show(grid,mode,heat){
+  if(!grid){
+   reset();status('热点示意图');return
+  }
+  const changed=grid!==model?.grid;
+  if(!changed&&mode===model.mode)return;
+  if(changed)release();
+  model={grid,mode,...heat};
+  describe();
+  if(changed)start();
+  else if(map)paint()
+ }
+ zoomButtons('qyGrid',()=>map,fit);
+ $('qyGridValues').onchange=updateLabels;
+ new ResizeObserver(()=>{
+  if(ready&&host.clientWidth&&host.clientHeight){map.resize?.();fit()}
+ }).observe(host);
+ $('qyGridOpacity').oninput=()=>{
+  const alpha=opacity();
+  polygons.forEach((shape,i)=>shape.setOptions({fillOpacity:model.points[i].count?alpha:alpha*.35}))
+ };
+ $('qyGridPeak').onclick=()=>{
+  const i=model.points.findIndex(p=>p.count===model.max),pt=model.points[i];
+  select(i);
+  map.setZoomAndCenter(Math.max(map.getZoom(),15),[pt.lng,pt.lat],true)
+ };
+ $('qyGridRetry').onclick=start;
+ addEventListener('offline',()=>{if(model)unavailable()});
+ addEventListener('online',()=>{if(model&&!map)start()});
+ host.addEventListener('webglcontextlost',()=>{if(map)unavailable()},true);
+ return {show,reset}
+})();
+
+function qyRenderGrid(grid,mode){
+ const heat=qyHeatPoints(mode),{points,max,basis}=heat;
+ qyGridView.show(grid,mode,heat);
+ const legend=$('qyGridLegend'),fallback=$('qyGridFallback');
+ if(!points.length){
+  legend.replaceChildren();$('qyCellInfo').textContent='';
+  fallback.innerHTML='<p class="hint">当前指标暂无可定位的热点。</p>';return
+ }
+ const {a,b,c,d,mid}=box(points.map(p=>[p.lng,p.lat])),x=dx(mid[1]);
+ const size=qyCellSize(),scale=Math.min(430/((b-a)*x+size),285/((d-c)*111.2+size));
+ const side=size*scale;
+ const cells=points.map(pt=>{
+  const u=230+(pt.lng-mid[0])*x*scale,v=150-(pt.lat-mid[1])*111.2*scale;
+  const color=qyHeatColor(mode,pt.count,max);
+  if(!pt.meta)return '<circle cx="'+u+'" cy="'+v+'" r="'+(5+12*pt.count/max)+'" fill="'+color+'"><title>'+esc(pt.label)+' · '+pt.count+'</title></circle>';
+  const label=pt.count&&side>16?'<text x="'+u+'" y="'+(v+3.5)+'" text-anchor="middle" font-size="10" fill="'+(pt.count>max*.36?'white':'#483d36')+'">'+pt.count+'</text>':'';
+  return '<g data-cell="'+esc(qyGridTip(pt))+'"><title>'+esc(qyGridTip(pt))+'</title><rect x="'+(u-side/2)+'" y="'+(v-side/2)+'" width="'+side+'" height="'+side+'" rx="2" stroke="white" fill="'+color+'"/>'+label+'</g>'
+ }).join('');
+ fallback.innerHTML='<svg class="qyDiagram" viewBox="0 0 460 300" role="img" aria-label="'+esc(basis)+'，北向上">'+cells+'<text x="435" y="26" font-size="12">北 ↑</text></svg>';
+ legend.innerHTML='低 '+[.01,.09,.25,.49,1].map(n=>'<i style="background:'+qyHeatColor(mode,n,1)+'"></i>').join('')+' 高 · '+(mode==='gap'?'缺口指数峰值':grid?'单格峰值':'峰值')+' '+max;
+ if(!grid)$('qyCellInfo').textContent=basis
+}
+function qyOriginHtml(mode){
+ const active=mode==='active',list=(qianyuStore.residentOrigins[active?'activeTop':'residentTop']||[]).slice(0,10);
+ if(!list.length)return '';
+ const color=active?'#007e6b':'#245cc0',max=Math.max(.01,...list.map(x=>x.share||0));
+ const spokes=list.map((item,i)=>{
+  const left=i%2===0,y=28+51*Math.floor(i/2),start=left?142:318,end=left?202:258;
+  const width=1+5*(item.share||0)/max;
+  return '<path d="M'+start+' '+y+' Q230 '+y+' '+end+' 130" stroke="'+color+'" stroke-width="'+width+'" fill="none" opacity=".65"/>'+
+   '<text x="'+(left?134:326)+'" y="'+(y+4)+'" text-anchor="'+(left?'end':'start')+'" font-size="13" fill="#273547">'+esc(item.name)+' '+qyFmtPct(item.share)+'</text>'
+ }).join('');
+ return '<svg class="qyDiagram" viewBox="0 0 460 260" role="img" aria-label="商圈来源占比向心示意图">'+spokes+
+  '<circle cx="230" cy="130" r="34" fill="'+color+'"/><text x="230" y="135" font-size="13" font-weight="bold" fill="white" text-anchor="middle">研究区</text></svg>'+
+  '<small>线宽表示'+(active?'活跃':'常驻')+'商圈占比。按排名排列，位置仅作示意，非实时 OD 流向。</small>'
+}
+function qyBarrierHtml(){
+ const routes=qianyuStore.routes||[];
+ if(!routes.length)return '';
+ const max=Math.max(1,...routes.map(r=>r.detourRatio||1));
+ return '<div class="qyRoutes">'+routes.map(r=>{
+  const ratio=r.detourRatio;
+  return '<div><div class="flex between"><b>'+esc(r.from)+' → '+esc(r.to)+'</b><strong>'+esc(r.mode==='walking'?'步行':r.mode==='driving'?'驾车':r.mode||'')+(r.mins?' '+Math.round(r.mins)+' 分钟':'')+(ratio?' · 绕行 ×'+ratio:'')+'</strong></div>'+
+   (ratio?'<div class="qyRouteBar"><i style="width:'+100*ratio/max+'%"></i><span style="width:'+100/max+'%"></span></div>':'')+
+   (r.barrierNote?'<small>'+esc(r.barrierNote)+'</small>':'')+'</div>'
+ }).join('')+'</div><small>灰色为直线基准，红色为相对增加的路程。仅比较绕行系数。</small>'
+}
+function qyRenderAnalysis(){
+ const panel=$('qyAnalysis'),s=qianyuStore;
+ panel.hidden=!s||current!=='insight';
+ if(panel.hidden){qyGridView.reset();return}
+ const grid=!!s.poiGrid?.rows?.length,tide=!!s.tide?.zones?.length;
+ const resident=!!s.residentOrigins?.residentTop?.length,active=!!s.residentOrigins?.activeTop?.length;
+ const heat=grid||!!s.hotspots?.length,barrier=!!s.routes?.length;
+ panel.hidden=!(heat||tide||resident||active||barrier);
+ $('qyGridCard').hidden=!heat;
+ $('qyTideCard').hidden=!tide;
+ $('qyOriginCard').hidden=!resident&&!active;
+ $('qyBarrierCard').hidden=!barrier;
+ function controls(id,buttons,value){
+  const el=$(id);
+  const html=buttons.map(([key,name])=>'<button type="button" data-value="'+key+'" aria-pressed="'+(value===key)+'">'+name+'</button>').join('');
+  if(el.innerHTML!==html)el.innerHTML=html
+ }
+ if(heat){
+  const buttons=[['competitor','竞品'],['supply','供给']];
+  if(grid&&Object.keys(s.poiGrid.keywordTotals||{}).length)buttons.push(['keyword','关键词']);
+  if(grid)buttons.push(['gap','机会缺口']);
+  const mode=buttons.find(([v])=>v===qyLayerState.heat)?.[0]||'competitor';
+  $('qyGridTitle').textContent=grid?qyCellSize()*1000+'m 网格热力图':'热点分布示意图';
+  controls('qyGridControls',buttons,mode);
+  qyRenderGrid(grid?s.poiGrid:null,mode)
+ }else qyGridView.reset();
+ if(resident||active){
+  const buttons=[];
+  if(resident)buttons.push(['resident','常驻来源']);
+  if(active)buttons.push(['active','活跃商圈']);
+  const mode=buttons.find(([v])=>v===qyLayerState.origin)?.[0]||buttons[0][0];
+  controls('qySourceControls',buttons,mode);
+  $('qyOriginChart').innerHTML=qyOriginHtml(mode)
+ }
+ if(barrier)$('qyBarrierChart').innerHTML=qyBarrierHtml()
+}
+$('qyAnalysis').onclick=e=>{
+ const cell=e.target.closest('[data-cell]');
+ if(cell)$('qyCellInfo').textContent=cell.dataset.cell;
+ const button=e.target.closest('[data-value]');
+ if(!button)return;
+ const key=button.closest('#qyGridControls')?'heat':'origin';
+ qyLayerState[key]=button.dataset.value;
+ qyRenderAnalysis();
+ $(key==='heat'?'qyGridControls':'qySourceControls').querySelector('[aria-pressed=true]').focus({preventScroll:true})
+};
+function qyWindowShare(zone,rule){
+ return zone.values.reduce((sum,v,i)=>sum+(rule.peakSlots.includes(zone.values.length===24?Math.floor(i/2):i)?v||0:0),0)
+}
+function qyTideValues(z){
+ const factor=qyLayerState.dayType==='weekend'?(z.weekendFactor??1):1;
+ return z.values.map(v=>v===null?null:v*factor)
+}
 function qyTideSvgChart(zones,labels){
  if(!zones?.length)return '';
  const w=520,h=150,padL=34,padR=14,padT=14,padB=24;
- const maxV=Math.max(.08,...zones.flatMap(z=>z.values||[]));
+ const maxV=Math.max(.08,...zones.flatMap(qyTideValues));
  const palette=['#d84315','#245cc0','#007e6b'];
  const xAt=i=>padL+(w-padL-padR)*(i/Math.max(1,(labels.length||12)-1));
  const yAt=v=>h-padB-(h-padT-padB)*(v/maxV);
@@ -3386,12 +3644,14 @@ function qyTideSvgChart(zones,labels){
  const activeX=xAt(qyLayerState.tideSlot);
  let lines='<line x1="'+activeX.toFixed(1)+'" y1="'+padT+'" x2="'+activeX.toFixed(1)+'" y2="'+(h-padB)+'" stroke="#ff7300" stroke-dasharray="4 3" stroke-width="1.5"/>';
  zones.slice(0,3).forEach((z,zi)=>{
-  const vals=(z.values||[]).slice(0,12);if(!vals.length)return;
-  const d=vals.map((v,i)=>(i?'L':'M')+xAt(i).toFixed(1)+' '+yAt(v).toFixed(1)).join(' ');
-  lines+='<path d="'+d+'" fill="none" stroke="'+palette[zi%3]+'" stroke-width="2.2"/>'
+  const vals=qyTideValues(z);if(!vals.length)return;
+  const d=vals.map((v,i)=>v===null?'':(i&&vals[i-1]!==null?'L':'M')+xAt(i).toFixed(1)+' '+yAt(v).toFixed(1)).join(' ');
+  lines+='<path d="'+d+'" fill="none" stroke="'+palette[zi%3]+'" stroke-width="2.2"/>';
+  const v=vals[qyLayerState.tideSlot];
+  if(Number.isFinite(v))lines+='<circle cx="'+activeX+'" cy="'+yAt(v)+'" r="4" stroke="white" fill="'+palette[zi%3]+'"/>'
  });
- const xLabels=(labels||[]).slice(0,12).map((lb,i)=>'<text x="'+xAt(i).toFixed(1)+'" y="'+(h-6)+'" font-size="10" text-anchor="middle" fill="#666">'+esc(lb)+'</text>').join('');
- const legend=zones.slice(0,3).map((z,i)=>'<span><i style="background:'+palette[i%3]+'"></i>'+esc(z.zoneId)+'（'+esc(z.type)+' · 周末×'+(z.weekendFactor??'—')+'）</span>').join('');
+ const xLabels=labels.map((lb,i)=>labels.length>12&&i%2?'':'<text x="'+xAt(i).toFixed(1)+'" y="'+(h-6)+'" font-size="10" text-anchor="middle" fill="#666">'+esc(lb)+'</text>').join('');
+ const legend=zones.slice(0,3).map((z,i)=>'<span><i style="background:'+palette[i%3]+'"></i>'+esc(z.zoneId)+' <b>'+qyFmtPct(qyTideValues(z)[qyLayerState.tideSlot])+'</b></span>').join('');
  return '<div class="qyTideChartWrap"><div class="qyTideLegend">'+legend+'</div><svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="片区 24 小时潮汐对比折线图">'+grid+lines+xLabels+'</svg></div>'
 }
 function qianyuSiteDiagnosticHtml(r){
@@ -3475,28 +3735,28 @@ function qyBuildAdviceCards(){
   if(p.topBrands?.length)bits.push('头部品牌参照：'+p.topBrands.slice(0,4).map(b=>esc(b.name)).join('、'));
   const ticket=spatialPnlConfig.avgTicket;
   bits.push('当前账本客单价 ¥'+ticket+'，建议围绕大众高频走量单品+午后双杯/组合提升客单');
-  cards.push({title:'定价与产品带方案',body:bits.join('；')+'。',basis:'依据：千舆客流画像与品牌偏好',check:'待核验：同街区竞品实际券后到手价'})
+  cards.push({title:'定价与产品带方案',body:bits.join('；')+'。',basis:'依据：消费档位与客群画像',check:'待核验：同街区竞品实际券后到手价'})
  }
  // 3. 营业时段与排班备货方案
  if(tides.length){
   const rule=qyRule();
   const lines=tides.slice(0,3).map(t=>{
    const peak=t.peakHour!==null&&t.peakHour!==undefined?t.peakHour+':00':'未取得';
-   const peakShare=rule.peakSlots.reduce((a,i)=>a+(t.values?.[i]||0),0);
+   const peakShare=qyWindowShare(t,rule);
    return '<b>'+esc(t.zoneId)+'</b>（'+esc(t.type)+'）：主峰 '+peak+'，目标窗口占全日 '+(peakShare*100).toFixed(1)+'%，周末×'+(t.weekendFactor??'—')
   });
-  cards.push({title:'营业时段与排班备货',body:lines.join('<br>')+'<br>建议在主峰前 1 小时完成集中备料与人员排班。',basis:'依据：100m 网格聚合 24h 潮汐曲线',check:'待核验：周边赛事/节假日脉冲与外卖截单时间'})
+  cards.push({title:'营业时段与排班备货',body:lines.join('<br>')+'<br>建议在主峰前 1 小时完成集中备料与人员排班。',basis:'依据：已导入的分时客流曲线',check:'待核验：周边赛事/节假日脉冲与外卖截单时间'})
  }
  // 4. 供应链补货与拼单方案
  const supLines=[];
  if(qianyuStore.poiGrid?.columnTotals){
   const topSup=Object.entries(qianyuStore.poiGrid.columnTotals).filter(([c])=>c.startsWith('0607')).sort((a,b)=>b[1]-a[1]).slice(0,2);
-  if(topSup.length)supLines.push('3km 网格核心供给：'+topSup.map(([c,n])=>qyCategoryName(c)+'('+n+')').join('、'));
+  if(topSup.length)supLines.push('网格核心供给：'+esc(topSup.map(([c,n])=>qyCategoryName(c)+'('+n+')').join('、')));
  }
  const worstRoute=[...routes].filter(r=>Number.isFinite(r.detourRatio)).sort((a,b)=>b.detourRatio-a.detourRatio)[0];
  if(worstRoute)supLines.push('注意规避高绕行阻隔：'+esc(worstRoute.from+'→'+worstRoute.to)+' 绕行 ×'+worstRoute.detourRatio+(worstRoute.mins?'（约 '+Math.round(worstRoute.mins)+' 分钟）':''));
  supLines.push('建议结合「顺路拼单」集采降低高频补货成本，并核对驾车装卸条件。');
- cards.push({title:'供应链补货与拼单方案',body:supLines.join('；'),basis:'依据：500m 供给网格与路径绕行实测',check:'待核验：批发市场散户起批规则、包材档口与货车限行'})
+ cards.push({title:'供应链补货与拼单方案',body:supLines.join('；'),basis:'依据：可用的供给网格和路线数据',check:'待核验：批发市场散户起批规则、包材档口与货车限行'})
  return cards
 }
 function qyAdviceCardsHtml(){
@@ -3521,11 +3781,36 @@ function stopQianyuTidePlay(){
  const btn=$('qyTidePlay');
  if(btn){btn.setAttribute('aria-pressed','false');btn.textContent='▶ 播放'}
 }
+function qyUpdateTide(){
+ const {labels,zones}=qianyuStore.tide;
+ qyLayerState.tideSlot%=labels.length;
+ const slot=qyLayerState.tideSlot;
+ const hour=i=>String(labels[i%labels.length]).replace(/:00$/,'').padStart(2,'0')+':00';
+ $('qyTideTime').textContent=hour(slot)+'–'+hour(slot+1);
+ $('qyTideSlot').max=String(labels.length-1);
+ $('qyTideSlot').value=String(slot);
+ $('qyDayType').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(qyLayerState.dayType===b.dataset.day)));
+ $('qyTideHint').textContent=qyLayerState.dayType==='weekend'?'按周末日均比估算，缺少系数的片区沿用工作日。':'各时段占工作日全天客流的比例';
+ const chart=current==='insight'?$('qyTideChart'):$('qySiteTideChart');
+ if(chart)chart.innerHTML=qyTideSvgChart(zones,labels);
+ if(current==='site'){
+  $('qyTideReadout').textContent=zones.slice(0,3).map(z=>z.zoneId+' '+qyFmtPct(qyTideValues(z)[slot])).join(' · ');
+ }
+}
 function qySyncLayerDock(){
- const dock=$('qianyuLayerDock');if(!dock)return;
- const hasData=!!qianyuStore&&site;
- dock.hidden=!hasData;
- if(!hasData){stopQianyuTidePlay();return}
+ const dock=$('qianyuLayerDock'),sitePanel=$('qianyuSitePanel');
+ const insight=current==='insight',onSite=current==='site'&&site;
+ dock.hidden=!qianyuStore||!onSite;
+ sitePanel.hidden=true;
+ $('qySiteReadout').hidden=true;
+ if(!qianyuStore||(!insight&&!onSite)){stopQianyuTidePlay();return}
+ const bar=$('qyTideBar');
+ if(insight)$('qyTideControls').append(bar);
+ else if(bar.parentElement!==dock)dock.insertBefore(bar,$('qyLayerNotice'));
+ const showTide=!!qianyuStore.tide?.zones?.length&&(insight||qyLayerState.tide);
+ bar.hidden=!showTide;
+ if(!showTide)stopQianyuTidePlay();
+ if(insight){if(showTide)qyUpdateTide();return}
  const hasGrid=!!(qianyuStore.poiGrid?.rows?.length),hasHot=!!(qianyuStore.hotspots?.length);
  const hasKw=hasGrid&&Object.keys(qianyuStore.poiGrid.keywordTotals||{}).length>0;
  const hasTide=!!(qianyuStore.tide?.zones?.length);
@@ -3539,12 +3824,7 @@ function qySyncLayerDock(){
  });
  $('qyTideToggle').disabled=!hasTide;
  $('qyTideToggle').setAttribute('aria-pressed',String(qyLayerState.tide&&hasTide));
- $('qyTideBar').hidden=!(qyLayerState.tide&&hasTide);
- const slot=qyLayerState.tideSlot,labels=qianyuStore.tide?.labels||['00','02','04','06','08','10','12','14','16','18','20','22'];
- const curH=labels[slot]||'18',nextH=String((Number(curH)+2)%24).padStart(2,'0');
- $('qyTideTime').textContent=curH+':00-'+nextH+':00';
- $('qyTideSlot').value=String(slot);
- dock.querySelectorAll('#qyDayType button').forEach(b=>b.setAttribute('aria-pressed',String(qyLayerState.dayType===b.dataset.day)));
+ $('qyTideReadout').hidden=!showTide;
  dock.querySelectorAll('#qyOriginBtns button').forEach(b=>{
   const m=b.dataset.origin;
   b.disabled=(m==='resident'&&!hasRes)||(m==='active'&&!hasAct);
@@ -3553,18 +3833,16 @@ function qySyncLayerDock(){
  $('qyBarrierToggle').disabled=!hasBar;
  $('qyBarrierToggle').setAttribute('aria-pressed',String(qyLayerState.barrier&&hasBar));
  const srcs=qianyuStore.meta?.sources||[];
- $('qyDockMeta').textContent=(hasGrid?'真500m网格('+qianyuStore.poiGrid.rows.length+'格)':'摘要模式')+(srcs.length?' · '+srcs.length+' 源':'');
-
- // Site bottom panel: 12-slot tide line chart + 4 advice cards + followup buttons
- const sitePanel=$('qianyuSitePanel');
- if(sitePanel){
-  const tideChart=hasTide?qyTideSvgChart(qianyuStore.tide.zones,labels):'';
-  const advice=qyAdviceCardsHtml();
-  const follow=qyFollowupButtonsHtml();
-  const cross=qianyuStore.crossCheckNotes?.length?'<p class="hint">口径交叉校验提示：'+esc(qianyuStore.crossCheckNotes.join('；'))+'</p>':'';
-  const html=(tideChart?'<div class="flex between"><h2>千舆片区潮汐与综合方案</h2><span class="tag good">'+esc(qianyuStore.area||'当前导入')+'</span></div>'+tideChart:'')+advice+follow+cross;
-  sitePanel.hidden=!html;sitePanel.innerHTML=html
- }
+ $('qyDockMeta').textContent=(hasGrid?qyCellSize()*1000+'m 网格（'+qianyuStore.poiGrid.rows.length+'格）':'摘要模式')+(srcs.length?' · '+srcs.length+' 源':'');
+ const origins=qyLayerState.origin==='off'?'':qyOriginHtml(qyLayerState.origin);
+ const barriers=qyLayerState.barrier?qyBarrierHtml():'';
+ const readout=$('qySiteReadout');
+ readout.hidden=!origins&&!barriers;
+ readout.innerHTML=(origins?'<article><h3>人口来源向心图</h3>'+origins+'</article>':'')+(barriers?'<article><h3>阻隔警示图</h3>'+barriers+'</article>':'');
+ const cross=qianyuStore.crossCheckNotes?.length?'<p class="hint">口径交叉校验提示：'+esc(qianyuStore.crossCheckNotes.join('；'))+'</p>':'';
+ sitePanel.innerHTML=(hasTide?'<h2>千舆片区潮汐与综合方案</h2><div id="qySiteTideChart"></div>':'')+qyAdviceCardsHtml()+qyFollowupButtonsHtml()+cross;
+ sitePanel.hidden=!sitePanel.innerHTML;
+ if(hasTide)qyUpdateTide()
 }
 function syncQianyuWorkbench(){
  qianyuStore=qianyuByShop.get(shopKey())||null;
@@ -3601,18 +3879,10 @@ function syncQianyuWorkbench(){
   if(!hasData){
    vis.innerHTML='<p class="hint">导入 v2 / probe.v1 JSON 或千舆导出的 1~5 份 Excel（POI 网格 / 分类统计 / 客流画像 / 到达画像）后，这里与「供应链选址」地图将同步更新。</p>'
   }else{
-   const tide=qianyuStore.tide?.zones||[],labels=qianyuStore.tide?.labels||['00','02','04','06','08','10','12','14','16','18','20','22'];
-   const tideHtml=tide.length?'<div class="qianyuTideGrid">'+tide.slice(0,3).map(z=>{
-    const vals=(z.values||[]).slice(0,12),maxV=Math.max(.001,...vals);
-    const peakText=z.peakHour!==null&&z.peakHour!==undefined?z.peakHour+':00':'未取得';
-    return '<article><b>'+esc(z.zoneId||'片区')+'</b><small>'+esc(z.type||'未知')+' · 峰值 '+esc(peakText)+' · 周末×'+(z.weekendFactor??'—')+'</small><div class="tideBars">'+
-     vals.map((v,idx)=>'<i style="height:'+Math.max(16,Math.round(v/maxV*100))+'%" title="'+esc((labels[idx]||idx*2)+':00 占比 '+(v*100).toFixed(1)+'%')+'"></i>').join('')+
-     '</div><div class="tideTicks"><span>00</span><span>06</span><span>12</span><span>18</span><span>22</span></div></article>'
-   }).join('')+'</div>':'';
-   const compHeat=qyHeatPoints('competitor'),supplyHeat=qyHeatPoints('supply');
-   const heatHtml=compHeat.points.length?'<div class="qianyuGridSummary"><b>千舆 POI 热力图</b><span>'+esc(compHeat.basis)+' · 竞品峰值 '+Math.max(...compHeat.points.map(x=>x.count))+' · 供给峰值 '+(supplyHeat.points.length?Math.max(...supplyHeat.points.map(x=>x.count)):0)+'</span><small>「供应链选址」已默认开启竞品热力图，可切换供给、关键词与机会缺口图层。</small></div>':'';
    const g=qianyuStore.poiGrid;
-   const gridHtml=g?.rows?.length?'<div class="qianyuGridSummary"><b>真实 '+g.gridSizeM+'m POI 网格</b><span>'+g.rows.length+' 个网格已解析（'+Object.entries(g.columnTotals||{}).slice(0,4).map(([c,n])=>qyCategoryName(c)+' '+n).join(' · ')+(Object.keys(g.keywordTotals||{}).length?' · 关键词 '+Object.entries(g.keywordTotals).map(([k,n])=>k+' '+n).join('/'):'')+'）</span><small>可在「供应链选址」地图开启竞品 / 供给 / 关键词 / 机会缺口热力图。数据仅保存在当前浏览器。</small></div>':'';
+   const totals=Object.entries(g?.columnTotals||{}).slice(0,4).map(([c,n])=>qyCategoryName(c)+' '+n);
+   for(const [k,n] of Object.entries(g?.keywordTotals||{}))totals.push('关键词「'+k+'」 '+n);
+   const gridHtml=g?.rows?.length?'<div class="qianyuGridSummary"><b>'+qyCellSize()*1000+'m POI 网格</b><span>'+g.rows.length+' 个网格 · '+esc(totals.join(' · '))+'</span><small>可在「供应链选址」地图切换图层。数据仅保存在当前浏览器。</small></div>':'';
    const p=qianyuStore.profile||{};
    const profBits=[];
    if(p.arrivalDevices3km)profBits.push('3km 周去重 '+Math.round(p.arrivalDevices3km).toLocaleString('zh-CN')+' 台');
@@ -3622,12 +3892,12 @@ function syncQianyuWorkbench(){
    if(p.diningBudgetTop?.length)profBits.push('餐饮主力 '+p.diningBudgetTop[0].label+' '+qyFmtPct(p.diningBudgetTop[0].share));
    if(p.transportWorkday?.length)profBits.push('工作日'+p.transportWorkday[0].label+' '+qyFmtPct(p.transportWorkday[0].share));
    const profHtml=profBits.length?'<div class="qianyuGridSummary"><b>客群与消费画像</b><span>'+esc(profBits.join(' · '))+'</span>'+(p.topBrands?.length?'<small>餐饮品牌偏好 TOP：'+esc(p.topBrands.slice(0,5).map(b=>b.name+'('+qyFmtPct(b.share)+')').join('、'))+'</small>':'')+'</div>':'';
-   const resTop=qianyuStore.residentOrigins?.residentTop||[],actTop=qianyuStore.residentOrigins?.activeTop||[];
-   const originHtml=(resTop.length||actTop.length)?'<div class="qianyuOrigins"><b>常驻 / 活跃商圈来源结构代理</b><span>'+(resTop.length?'常驻 TOP：'+resTop.slice(0,6).map(x=>esc(x.name)+' '+qyFmtPct(x.share)).join('、'):'')+(actTop.length?' ｜ 活跃 TOP：'+actTop.slice(0,4).map(x=>esc(x.name)+' '+qyFmtPct(x.share)).join('、'):'')+'</span><small>常驻/活跃来源结构代理，非实时 OD 流向。可在「供应链选址」地图开启向心流向图。</small></div>':'';
    const crossHtml=qianyuStore.crossCheckNotes?.length?'<p class="hint">交叉核对提示：'+esc(qianyuStore.crossCheckNotes.join('；'))+'</p>':'';
-   vis.innerHTML=tideHtml+heatHtml+gridHtml+profHtml+originHtml+crossHtml+qyAdviceCardsHtml()
+   vis.innerHTML=qyAdviceCardsHtml()+gridHtml+profHtml+crossHtml
   }
  }
+ $('qyPromptDetails').open=!hasData||!!qyPromptOverride;
+ qyRenderAnalysis();
  qySyncLayerDock()
 }
 function renderQianyuWorkbench(){syncQianyuWorkbench()}
@@ -3642,6 +3912,7 @@ async function importQianyuFiles(files){
  }
 }
 function openQianyuImport(){
+ if(qianyuStore?.meta?.sources?.includes('合成示例'))return toast('请先清空模拟示例，再导入自己的数据。');
  dialog('导入千舆数据包（JSON + 多份 Excel）','<form class="stack" id="qianyuForm"><p class="hint">支持粘贴千舆整段回复（自动提取最后一个 JSON 代码块），也支持一次多选拖入 1~5 份千舆导出的 .xlsx（POI 网格 / 分类统计 / 客流画像 / 到达画像）。所有数据仅在当前浏览器解析，不上传外部服务器。</p><label>选择 JSON 或 Excel 文件（支持多选）<input id="qianyuFile" type="file" accept=".json,.txt,.xlsx" multiple></label><label>粘贴千舆回复全文或 JSON（可选）<textarea rows="8" id="qianyuText" maxlength="300000" placeholder="直接粘贴千舆完整回复即可，无需手动截取"></textarea></label><p class="error" role="alert" id="qianyuError"></p><button class="primary">解析并更新地图与选址</button></form>');
  $('qianyuForm').onsubmit=async e=>{
   e.preventDefault();$('qianyuError').textContent='';
@@ -3651,9 +3922,10 @@ function openQianyuImport(){
    if(!files.length)throw Error('请先选择文件或粘贴千舆回复');
    await importQianyuFiles(files);
    qyPromptOverride=null;
-   if(qianyuStore?.poiGrid?.rows?.length&&qyLayerState.heat==='off')qyLayerState.heat='competitor';
-   else if(qianyuStore?.tide?.zones?.length&&!qyLayerState.tide)qyLayerState.tide=true;
+   if(qianyuStore?.poiGrid?.rows?.length||qianyuStore?.hotspots?.length)qyLayerState.heat='competitor';
+   if(qianyuStore?.tide?.zones?.length)qyLayerState.tide=true;
    $('modal').close();
+   go('insight');
    render();
    toast('千舆数据包已导入并联动选址与地图')
   }catch(err){$('qianyuError').textContent=err.message}
@@ -3723,21 +3995,28 @@ $('qianyuLayerDock').onclick=e=>{
  if(hBtn&&!hBtn.disabled){qyLayerState.heat=hBtn.dataset.heat;qySyncLayerDock();draw();return}
  const oBtn=e.target.closest('[data-origin]');
  if(oBtn&&!oBtn.disabled){qyLayerState.origin=oBtn.dataset.origin;qySyncLayerDock();draw();return}
- const dBtn=e.target.closest('[data-day]');
- if(dBtn){qyLayerState.dayType=dBtn.dataset.day;qySyncLayerDock();draw();return}
  if(e.target.closest('#qyTideToggle')&&!$('qyTideToggle').disabled){
   qyLayerState.tide=!qyLayerState.tide;if(!qyLayerState.tide)stopQianyuTidePlay();qySyncLayerDock();draw();return
  }
  if(e.target.closest('#qyBarrierToggle')&&!$('qyBarrierToggle').disabled){
   qyLayerState.barrier=!qyLayerState.barrier;qySyncLayerDock();draw();return
  }
- if(e.target.closest('#qyTidePlay')){
-  if(qyTideTimer){stopQianyuTidePlay();return}
-  $('qyTidePlay').setAttribute('aria-pressed','true');$('qyTidePlay').textContent='⏸ 暂停';
-  qyTideTimer=setInterval(()=>{qyLayerState.tideSlot=(qyLayerState.tideSlot+1)%12;qySyncLayerDock();draw()},1100)
- }
 };
-$('qyTideSlot').oninput=e=>{stopQianyuTidePlay();qyLayerState.tideSlot=+e.target.value;qySyncLayerDock();draw()};
+function qyMoveTide(){
+ qyUpdateTide();
+ if(current==='site'){
+  if(online)drawQianyuLiveOverlays();else draw()
+ }
+}
+$('qyTideBar').onclick=e=>{
+ const day=e.target.closest('[data-day]');
+ if(day){qyLayerState.dayType=day.dataset.day;qyMoveTide();return}
+ if(!e.target.closest('#qyTidePlay'))return;
+ if(qyTideTimer){stopQianyuTidePlay();return}
+ $('qyTidePlay').setAttribute('aria-pressed','true');$('qyTidePlay').textContent='⏸ 暂停';
+ qyTideTimer=setInterval(()=>{qyLayerState.tideSlot++;qyMoveTide()},1100)
+};
+$('qyTideSlot').oninput=e=>{stopQianyuTidePlay();qyLayerState.tideSlot=+e.target.value;qyMoveTide()};
 
 function handleGapClick(e){
  const resetBtn=e.target.closest('#qyResetPrompt');
@@ -3753,16 +4032,53 @@ function handleGapClick(e){
 $('qianyuFollowups').onclick=handleGapClick;
 $('qianyuSitePanel').onclick=handleGapClick;
 
-window.addEventListener('pulian-embedded-qianyu',e=>{
+// A deterministic classroom example. No imported grid, device or merchant records.
+function sampleQianyu(){
+ const [lng,lat]=first,rule=qyRule();
+ const comp=rule.competitorCodes[0],supply=rule.supplyCodes.find(code=>!rule.competitorCodes.includes(code))||'060706';
+ const zones=['示例西区','示例中心','示例东区'].map((zoneId,i)=>{
+  const values=[1,1,2,6,14,10,13,12,8,15,12,6].map((n,h)=>(n+(h===4?i:h===9?-i:0))/100);
+  return {zoneId,lng:lng+(i-1)*.005,lat,values,weekendFactor:[.8,1.1,.9][i]}
+ });
+ const cells=Array.from({length:9},(_,i)=>({
+  lng:+(lng+(i%3-1)*.0049).toFixed(6),lat:+(lat+(Math.floor(i/3)-1)*.0045).toFixed(6),
+  counts:{[comp]:[18,4,2,6,9,7,5,1,3][i],[supply]:[2,6,3,4,7,8,12,5,1][i]},
+  keywords:{示例物料:1+i%4}
+ }));
+ return {
+  schemaVersion:'pulian.qianyu.v2',area:'虚构样例街区',centerLng:lng,centerLat:lat,
+  dataWindow:'模拟时段',method:'仅用于演示，不是实测统计',meta:{sources:['合成示例']},
+  profile:{quality:'estimated',diningBudgetTop:[{label:'10-20 元',share:.47},{label:'20-30 元',share:.28}]},
+  poiGrid:{gridSizeM:500,rows:cells,source:'合成示例'},tide:{zones,quality:'estimated'},
+  residentOrigins:{quality:'estimated',residentTop:[{name:'样例社区',share:.4},{name:'示例花园',share:.2}],
+   activeTop:[{name:'示例商圈',share:.38},{name:'样例商场',share:.22}]},
+  routes:zones.map((z,i)=>({mode:'walking',from:z.zoneId,to:zones[(i+1)%3].zoneId,mins:[9,12,20][i],detourRatio:[1.25,1.3,1.2][i]})),
+  zoneScores:zones.map(({zoneId},i)=>({zoneId,footfallIndex:60+i*8,competitionIndex:75-i*15,supplyAccessIndex:45+i*10})),
+  limits:'地点、数量、时段和路线均为虚构，仅用于体验界面。'
+ }
+}
+$('qianyuSample').onclick=()=>{
+ if(qianyuStore)return toast('请先导出并清空已有数据，再加载示例。');
+ loadEmbeddedQianyu(sampleQianyu());
+};
+function loadEmbeddedQianyu(raw){
  try{
-  const data=normalizeQianyu(e.detail);
+  const data=normalizeQianyu(raw);
   mergeQianyu({meta:data.meta||{sources:['内置示范']},...data});
   if(qianyuStore?.poiGrid?.rows?.length||qianyuStore?.hotspots?.length)qyLayerState.heat='competitor';
   if(qianyuStore?.tide?.zones?.length)qyLayerState.tide=true;
   render();
-  toast('千舆示范数据已加载并接入选址与地图')
- }catch{}
-});
+  return true
+ }catch(err){
+  const msg='千舆数据加载失败：'+(err?.message||'未知错误');
+  if($('qianyuStatus'))$('qianyuStatus').textContent=msg;
+  if($('siteQianyuStatus'))$('siteQianyuStatus').textContent=msg;
+  console.error(msg,err);
+  return false
+ }
+}
+window.pulianLoadEmbeddedQianyu=loadEmbeddedQianyu;
+window.addEventListener('pulian-embedded-qianyu',e=>loadEmbeddedQianyu(e.detail));
 // BEGIN TRIP ENGINE
 function tripEngine(){
  const limit=6,minute=60000,dwell=3*minute;
