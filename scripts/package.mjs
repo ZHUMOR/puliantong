@@ -21,7 +21,7 @@ const manifest={version,commit,sha256:{}};
 const output=new Map();
 for(const name of new Set(files)){
  const input=join(root,name);
- if(/(^|\/)(?:\.git|\.openai|\.wrangler|node_modules|\.dev\.vars|\.env(?!\.example$)|data\/|历史归档\/|宣传与截图\/)|\.db(?:-|$)|天河案例|天河区域统计/i.test(name)||!lstatSync(input).isFile()){
+ if(/(^|\/)(?:\.git(?:\/|$)|\.openai|\.wrangler|node_modules|\.dev\.vars|\.env(?!\.example$)|data\/|历史归档\/|宣传与截图\/)|\.db(?:-|$)|天河案例|天河区域统计/i.test(name)||!lstatSync(input).isFile()){
   throw Error('禁止分发的路径或非普通文件 '+name);
  }
  const bytes=readFileSync(input);
