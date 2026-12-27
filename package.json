@@ -11,6 +11,7 @@
     "start:merchant": "node 商家端/server.mjs --demo",
     "build": "node build-public.mjs && node pulian-public/build.mjs && node 商家端/build-demo.mjs",
     "test": "node pulian-public/test.mjs && node 商家端/test.mjs",
-    "test:ui": "node test-desktop.mjs && node 商家端/test-ui.mjs && node 商家端/test-demo.mjs"
+    "test:ui": "node test-desktop.mjs && node 商家端/test-ui.mjs && node 商家端/test-demo.mjs",
+    "package": "npm run build && node scripts/package.mjs"
   }
 }
