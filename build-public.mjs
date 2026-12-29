@@ -41,7 +41,7 @@ function compile(){
  new Script(js);new Script(prompts);
  const text=[js,html,css,txt,prompts].join('\n');
  if(/127\.0\.0\.1|localhost|启动铺链通|请打开本机|\/api\/|DEEPSEEK|AMAP_[A-Z_]+|[0-9a-f]{32}|lbsai\.amap\.com\/share/i.test(text))throw Error('发现本机接口、疑似密钥或私人链接');
- if(/LOCAL TIANHE|caseReport|caseMetrics|天河案例|天河采购与选址案例|caseFrom|天河供货线索检索|casePanel/.test(text))throw Error('发布版含案例内容');
+ if(/tianheData|pulian[.]qianyu[.]probe|LOCAL TIANHE|caseReport|caseMetrics|天河案例|天河采购与选址案例|caseFrom|天河供货线索检索|casePanel/.test(text))throw Error('发布版含案例内容');
  if(!text.includes('ssr/embed/search')||!html.includes('guestSwitch')||!css.includes('.guestView'))throw Error('公众版组件不完整');
  return {'app.js':js,'index.html':html,'style.css':css,'prompts.js':prompts,[heroName]:hero,'qianyu.txt':txt}
 }
@@ -54,9 +54,18 @@ function single(files,name){
  const singleDir=resolve(root,'发布单文件');
  mkdirSync(singleDir,{recursive:true});
  writeFileSync(resolve(singleDir,name),html);
- console.log(name, Buffer.byteLength(html))
+ console.log(name, Buffer.byteLength(html));
+ return html
 }
 const publicFiles=compile();
 for(const f of assets)writeFileSync(join(target,f),publicFiles[f]);
-single(publicFiles,'铺链通-单文件演示版.html');
+const portableHtml=single(publicFiles,'铺链通-单文件演示版.html');
+const landing=portableHtml.replace('<html lang="zh-CN">','<html lang="zh-CN" data-entry="qianyu">');
+if(landing===portableHtml)throw Error('缺少千舆版入口');
+const web=join(root,'dist/netlify');
+mkdirSync(web,{recursive:true});
+if(readdirSync(web).some(name=>!['index.html','_headers'].includes(name)))throw Error('静态站目录有其他文件，请检查');
+writeFileSync(join(web,'index.html'),landing);
+writeFileSync(join(web,'_headers'),read('netlify/_headers'));
+console.log('千舆分析版',web);
 console.log('已更新公众版静态资源',readdirSync(target));

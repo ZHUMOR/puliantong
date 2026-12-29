@@ -457,11 +457,9 @@
 <dialog id="tripWindow" aria-labelledby="tripHeading"><header class="flex between"><h2 id="tripHeading"></h2><button id="closeTrip" aria-label="关闭拼单详情">关闭</button></header><div id="tripBody"></div></dialog>
 </section>
 <section id="insight" class="wrap workspace" hidden>
-<div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p>可加载虚构示例，或导入有权使用的区域统计。</p></div><div class="flex"><a href="https://lbsai.amap.com/" class="btn black" target="_blank" rel="noreferrer">打开高德千舆</a></div></div>
+<div class="intro flex between"><div class="title"><h1>千舆空间分析</h1><p id="qyIntro">可加载虚构示例，或导入有权使用的区域统计。</p></div><div class="flex" id="qyActions"><button id="qyUseForSite" class="primary" hidden>用千舆数据选址</button><button id="qyViewTide" hidden>查看分时客流</button></div></div>
 <section class="panel pad stack qianyuWorkbench" id="qianyuWorkbench">
- <div class="flex between"><div><span class="eyebrow">QY CONTEXT WORKBENCH</span><h2>千舆闭环工作台</h2><p class="hint" id="qianyuStage">正在读取当前选址阶段。</p></div><div class="flex qyWorkbenchBtns"><button id="qianyuCopy" class="primary">复制本轮专属提示词</button><button id="qianyuSample" class="mini">加载模拟示例</button><button id="qianyuImport" class="mini">导入 JSON / Excel</button><button id="qianyuExport" class="mini" hidden>导出脱敏摘要</button><button id="qianyuClear" class="mini" hidden>清空数据</button></div></div>
  <div id="qianyuStatus" class="pnlNotice" role="status"></div>
- <div id="qianyuFollowups" class="qyFollowups" hidden></div>
  <div id="qyAnalysis" class="qyAnalysis" hidden>
   <article id="qyGridCard">
    <div class="flex between"><h3 id="qyGridTitle">网格热力图</h3><div class="qyPills" id="qyGridControls" aria-label="网格指标" role="group"></div></div>
@@ -488,7 +486,7 @@
    </div>
   </article>
   <article id="qyTideCard">
-   <h3>24h 动态潮汐</h3>
+   <h3>24 小时分时客流</h3>
    <div id="qyTideChart"></div>
    <div id="qyTideControls"></div>
   </article>
@@ -498,6 +496,8 @@
   </article>
   <article id="qyBarrierCard"><h3>阻隔警示图</h3><div id="qyBarrierChart"></div></article>
  </div>
+ <div class="flex between"><div><span class="eyebrow">高德千舆</span><h2>千舆数据与查询</h2><p class="hint" id="qianyuStage">正在读取当前选址阶段。</p></div><div class="flex qyWorkbenchBtns"><button id="qianyuSample" class="mini">加载模拟示例</button><button id="qianyuCopy" class="mini">复制本轮专属提示词</button><button id="qianyuImport" class="mini">导入 JSON / Excel</button><button id="qianyuExport" class="mini" hidden>导出脱敏摘要</button><button id="qianyuClear" class="mini" hidden>清空数据</button><a href="https://lbsai.amap.com/" class="btn mini" target="_blank" rel="noreferrer">打开高德千舆</a></div></div>
+ <div id="qianyuFollowups" class="qyFollowups" hidden></div>
  <details id="qyPromptDetails"><summary>本轮专属提示词</summary>
  <textarea id="qianyuPrompt" rows="10" readonly aria-label="当前千舆专属提示词"></textarea></details>
  <div id="qianyuVisual" class="qianyuVisual" aria-live="polite"></div>

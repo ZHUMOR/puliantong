@@ -45,3 +45,15 @@ pulian-public/wrangler.json*
 *.db*
 比赛提交/
 比赛提交*.zip
+.netlify/
+amap-netlify.js
+铺链通-千舆分析版.html
+puliantong-netlify/
+
+# Publish only the project guides and release notes.
+*.[mM][dD]
+!/README.md
+!/README-使用说明.md
+!/进阶操作.md
+!/CHANGELOG.md
+!/商家端/README.md

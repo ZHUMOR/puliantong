@@ -589,7 +589,8 @@ $('near').onclick=()=>findMore($('q').value.trim());
 // Work maps keep supplier details on the page. Labels are anchored to the
 // original positions, with leader lines when several points are close together.
 let mapBusy=false,mapFailed=false,frame=0,focusSupplier=null,workPins=[],projectPoint=null;
-const mapOrigin=document.documentElement.dataset.pool==='shared'||!portable?location.origin:'https://pulian-tong.zhu30164.chatgpt.site';
+const ownMapService=document.documentElement.dataset.entry==='qianyu'&&location.protocol!=='file:';
+const mapOrigin=ownMapService||document.documentElement.dataset.pool==='shared'||!portable?location.origin:'https://pulian-tong.zhu30164.chatgpt.site';
 const mapURL=path=>mapOrigin+path;
 function pinName(s){
  if(s.origin)return '出发点';
@@ -1934,7 +1935,8 @@ const catalogs=[
   advice:'活鲜与冰鲜需核对加冰、增氧、保温箱密封和防漏水要求，优先避开高温和拥堵时段。'
  }
 ];
-const profiles=new Map(),shopPreference='puliantong.shop.v1';
+const qyLanding=document.documentElement.dataset.entry==='qianyu'||new URLSearchParams(location.search).get('demo')==='qianyu';
+const profiles=new Map(),shopPreference=qyLanding?'puliantong.qianyu.shop.v1':'puliantong.shop.v1';
 catalogs.forEach(({items,shops},g)=>{
  const group=document.createElement('optgroup');group.label=industries[g][0];
  for(const [s,[label,...order]] of [[industries[g][0],1,2,3],...shops].entries()){
@@ -1952,7 +1954,8 @@ function readChoice(){
  }
  try{return profiles.get(localStorage.getItem(shopPreference))||null}catch{return null}
 }
-let profile=readChoice();
+const qyDemoShop=[...profiles.values()].find(p=>p.label==='奶茶店');
+let profile=qyLanding?qyDemoShop:readChoice();
 const demoByShop=new Map(),reportByShop=new Map();
 const shopKey=()=>profile?.key||'none';
 const initialPresets=presets.map(row=>row.slice());
@@ -3687,7 +3690,13 @@ function syncQianyuWorkbench(){
  if($('qianyuWeights'))$('qianyuWeights').hidden=$('goal')?.value!=='qianyu'||!canScore;
  const srcs=qianyuStore?.meta?.sources||[];
  const statusLine=hasData?'已导入 '+(qianyuStore.area||'千舆数据')+'（来源：'+srcs.join('、')+'），已接入地图图层、综合评分、铺位诊断与盈亏账本。':'先复制专属提示词到千舆，再将返回的 JSON 或 Excel 拖入此处。';
- if($('qianyuStatus'))$('qianyuStatus').textContent=statusLine;
+ const sample=srcs.includes('合成示例')&&!!qianyuStore?.poiGrid?.rows?.length;
+ $('qyIntro').textContent=sample?'模拟选址演示 · '+(profile?.label||'通用店型')+'。竞品、供给与分时客流均为虚构数据。':hasData?'当前区域 · '+(qianyuStore.area||'已导入的区域统计'):'可加载虚构示例，或导入有权使用的区域统计。';
+ $('qyUseForSite').hidden=!canScore;
+ $('qyViewTide').hidden=!qianyuStore?.tide?.zones?.length;
+ $('qianyuSample').hidden=hasData&&!sample;
+ $('qianyuSample').textContent=sample?'查看模拟网格':qyLanding&&profile===qyDemoShop?'恢复模拟示例':'加载模拟示例';
+ $('qianyuStatus').textContent=sample?'已载入 '+qianyuStore.poiGrid.rows.length+' 个 500 米模拟网格。切换竞品与供给图层，或播放三个示例片区的分时客流。':statusLine;
  if($('siteQianyuStatus'))$('siteQianyuStatus').textContent=hasData?(qianyuStore.area||'千舆数据')+' · 已加载 '+srcs.length+' 份数据，可在地图开启热力/潮汐/来源图':stageMsg;
  if($('siteQianyuBadge')){$('siteQianyuBadge').textContent=hasData?'已闭环':'待导入';$('siteQianyuBadge').className='tag '+(hasData?'good':'')}
  if($('siteQianyuClear'))$('siteQianyuClear').hidden=!hasData;
@@ -3860,14 +3869,29 @@ $('qianyuFollowups').onclick=handleGapClick;
 $('qianyuSitePanel').onclick=handleGapClick;
 
 // A deterministic classroom example. No imported grid, device or merchant records.
-function sampleQianyu(){
+// Synthetic street blocks. Keep the compact nine-cell example for the standard entry.
+function demoDistrict(lng,lat,comp,supply){
+ const grid=[];
+ for(let y=-4.5;y<=4.5;y++)for(let x=-5;x<=5;x++){
+  if(Math.abs(y)===4.5&&Math.abs(x)===5)continue;
+  const peak=(cx,cy)=>Math.exp(-((x-cx)**2+(y-cy)**2)/5);
+  grid.push({
+   lng:+(lng+x*.0049).toFixed(6),lat:+(lat+y*.0045).toFixed(6),
+   counts:{[comp]:Math.round(1+46*peak(-2,1)+26*peak(2,-2)),
+    [supply]:Math.round(1+32*peak(2,2)+21*peak(-1,-3))},
+   keywords:{示例物料:1+grid.length%4}
+  })
+ }
+ return grid
+}
+function sampleQianyu(expanded=false){
  const [lng,lat]=first,rule=qyRule();
  const comp=rule.competitorCodes[0],supply=rule.supplyCodes.find(code=>!rule.competitorCodes.includes(code))||'060706';
  const zones=['示例西区','示例中心','示例东区'].map((zoneId,i)=>{
   const values=[1,1,2,6,14,10,13,12,8,15,12,6].map((n,h)=>(n+(h===4?i:h===9?-i:0))/100);
   return {zoneId,lng:lng+(i-1)*.005,lat,values,weekendFactor:[.8,1.1,.9][i]}
  });
- const cells=Array.from({length:9},(_,i)=>({
+ const cells=expanded?demoDistrict(lng,lat,comp,supply):Array.from({length:9},(_,i)=>({
   lng:+(lng+(i%3-1)*.0049).toFixed(6),lat:+(lat+(Math.floor(i/3)-1)*.0045).toFixed(6),
   counts:{[comp]:[18,4,2,6,9,7,5,1,3][i],[supply]:[2,6,3,4,7,8,12,5,1][i]},
   keywords:{示例物料:1+i%4}
@@ -3885,8 +3909,14 @@ function sampleQianyu(){
  }
 }
 $('qianyuSample').onclick=()=>{
+ if(qianyuStore?.meta?.sources?.includes('合成示例'))return $('qyGridCard').scrollIntoView({block:'start',behavior:'smooth'});
  if(qianyuStore)return toast('请先导出并清空已有数据，再加载示例。');
- loadEmbeddedQianyu(sampleQianyu());
+ loadEmbeddedQianyu(sampleQianyu(qyLanding&&profile===qyDemoShop));
+};
+$('qyViewTide').onclick=()=>$('qyTideCard').scrollIntoView({block:'start',behavior:'smooth'});
+$('qyUseForSite').onclick=()=>{
+ if(!qyHasScoringData())return;
+ $('goal').value='qianyu';go('site')
 };
 function loadEmbeddedQianyu(raw){
  try{
@@ -4076,7 +4106,7 @@ function createHall(){
  }
  function estimate(t){return engine.solve(t,engine.approx(engine.stops(t)),'示例估算')}
  async function simulate(service,params){
-  const resp=await fetch((shared?location.origin:'https://pulian-tong.zhu30164.chatgpt.site')+'/maps/'+service,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(params),credentials:'omit',signal:AbortSignal.timeout(42000)});
+  const resp=await fetch(mapURL('/maps/'+service),{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(params),credentials:'omit',signal:AbortSignal.timeout(42000)});
   const result=await resp.json();if(result.error)throw Error(result.error);
   return result
  }
@@ -5710,5 +5740,8 @@ function createCorridorWorkbench(){
 const scene=createSiteScene();
 const tripHall=createHall();
 const corridorWorkbench=createCorridorWorkbench();
-reset();openView(location.hash.slice(1));syncQianyuWorkbench();
+reset();
+if(qyLanding)loadEmbeddedQianyu(sampleQianyu(true));
+openView(location.hash.slice(1)||(qyLanding?'insight':'home'));
+syncQianyuWorkbench();
 setInterval(()=>{if(current==='find'&&!$('modal').open&&!$('results').contains(document.activeElement)&&!$('routeStatus')?.textContent)render()},60000);

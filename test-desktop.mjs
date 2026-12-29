@@ -279,8 +279,45 @@ async function qianyuChecks(){
  await p.close();
  console.log('Passed: Qianyu workbench, 500m grid, tide playback, sources, barriers, advice, offline map, clear and reimport.')
 }
+async function landingChecks(){
+ const p=await browser.newPage({viewport:{width:1280,height:800}});
+ p.setDefaultTimeout(8000);
+ p.on('pageerror',e=>errors.push(e.name+': '+e.message.slice(0,120)));
+ p.on('dialog',d=>d.accept());
+ const requests=[];
+ await p.route('**/*',async route=>{
+  const u=new URL(route.request().url());
+  if(u.href===testOrigin)return route.fulfill({path:resolve('dist/netlify/index.html')});
+  requests.push(u.href);
+  if(u.href===testOrigin+'maps/config')return route.fulfill({json:{amapEnabled:false}});
+  return route.abort()
+ });
+ for(const width of [1280,390]){
+  await p.setViewportSize({width,height:840});
+  await p.goto(testOrigin);
+  await p.locator('#qyGridChart [data-cell]').first().waitFor();
+  assert.equal(await p.locator('#qyGridChart [data-cell]').count(),106);
+  assert.match(await p.innerText('#qyIntro'),/虚构/);
+  assert.deepEqual(await p.evaluate(()=>[current,profile.label,qianyuStore.tide.zones.length,document.documentElement.scrollWidth]),['insight','奶茶店',3,width]);
+  await p.click('#qyGridControls [data-value=supply]');
+  await p.click('#qyViewTide');
+  await p.click('#qyTidePlay');
+  await p.waitForFunction(v=>$('qyTideTime').innerText!==v,await p.innerText('#qyTideTime'));
+  await p.click('#qyTidePlay');
+  await p.click('#qianyuClear');
+  assert(await p.locator('#qyUseForSite').isHidden());
+  await p.click('#qianyuSample');
+  assert.equal(await p.locator('#qyGridChart [data-cell]').count(),106);
+  await p.click('#qyUseForSite');
+  assert(await p.evaluate(()=>current==='site'&&$('goal').value==='qianyu'&&ranks.length>=2&&ranks.every(c=>Number.isFinite(c.qianyuScore))));
+ }
+ assert(requests.includes(testOrigin+'maps/config'));
+ assert(requests.every(url=>url.startsWith(testOrigin)));
+ await p.close();
+ console.log('Passed: preloaded Qianyu landing, empty map configuration, mobile, restore and ranking.');
+}
 try{
- if(!live)await qianyuChecks();
+ if(!live){await landingChecks();await qianyuChecks()}
  await motionChecks();
  await exercise();
  const {page}=await open({webgl:false,dpi:2});

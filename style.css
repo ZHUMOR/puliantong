@@ -1182,3 +1182,22 @@ body:has(.siteDesk) .bar{box-shadow:0 1px 10px #4530140a}
  .qyDockRow{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
  .qyDockMeta{margin-left:0;white-space:nowrap}
 }
+
+/* Qianyu charts and quick actions */
+#qyGridCard,#qyTideCard{scroll-margin-top:94px}
+#qyIntro{line-height:1.65}
+#qianyuWorkbench .qyWorkbenchBtns{gap:8px}
+#qianyuWorkbench .qyWorkbenchBtns .mini{font-size:.88rem}
+#qianyuWorkbench #qianyuStatus{font-size:.97rem;color:#364352;line-height:1.65}
+#qyAnalysis:not([hidden]){margin-bottom:8px}
+#qyActions{gap:10px}
+@media(min-width:1090px){
+ #qyAnalysis:has(#qyGridCard:not([hidden])):has(#qyTideCard:not([hidden])) #qyGridCard{grid-column:auto}
+ #qyAnalysis:has(#qyOriginCard:not([hidden])):has(#qyTideCard:not([hidden])):has(#qyGridCard:not([hidden])) #qyBarrierCard{grid-column:auto}
+ #qyAnalysis:has(#qyBarrierCard[hidden]) #qyOriginCard{grid-column:1/-1}
+}
+@media(max-width:700px){
+ #qyGridCard,#qyTideCard{scroll-margin-top:165px}
+ #qyActions{width:100%}
+ #qyActions button{flex:1 1 auto;padding-inline:10px}
+}
